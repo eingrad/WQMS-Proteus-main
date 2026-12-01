@@ -3,19 +3,10 @@ import Pagination from "./Pagination";
 import { formatPollutantValue } from "../../utils/numberFormat";
 import { formatDateTime } from "../../utils/dateFormat";
 import { useUnits } from "../../context/UnitContext";
+import { PARAMETERS } from "../../data/constants";
 
-interface DataRow {
-  t: string;
-  ph: number;
-  do: number;
-  nh3n: number;
-  cod: number;
-  bod: number;
-  tss: number;
-  wqi: number;
-  temperature: number;
-  depth: number;
-}
+/** One table row: the bucket time plus one value per parameter key. */
+type DataRow = { t: string } & Record<string, number | string | null>;
 
 type TableViewProps = {
   data: DataRow[];
@@ -25,22 +16,37 @@ type TableViewProps = {
   devices: any[];
 };
 
+/**
+ * Columns follow PARAMETERS, except WQI, which stays right after TSS (where
+ * it has always been in this table). New parameters appear automatically.
+ */
+const COLUMNS = (() => {
+  const list = PARAMETERS.filter((p) => p.key !== "wqi");
+  const wqi = PARAMETERS.find((p) => p.key === "wqi");
+  if (wqi) list.splice(list.findIndex((p) => p.key === "tss") + 1, 0, wqi);
+  return list;
+})();
+
 export default function TableView({ data, device, devices }: TableViewProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(15);
   const { convert, getUnit } = useUnits();
 
   const filteredData = data;
-
   const totalItems = filteredData.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = Math.min(startIndex + itemsPerPage, totalItems);
   const currentData = filteredData.slice(startIndex, endIndex);
 
+  const cell = (row: DataRow, key: string) => {
+    const raw = row[key];
+    const value = typeof raw === "number" ? raw : raw == null ? null : Number(raw);
+    return formatPollutantValue(value == null ? null : convert(value, key) ?? value, key);
+  };
+
   return (
     <>
-      
     <style>{`
       .custom-table-scroll::-webkit-scrollbar {
         height: 8px;
@@ -69,7 +75,7 @@ export default function TableView({ data, device, devices }: TableViewProps) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-page p-4 sm:p-6">
         <div className="custom-table-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-line bg-white shadow-sm">
-          <table className="w-full min-w-[1120px] text-sm text-ink">
+          <table className="w-full min-w-max text-sm text-ink">
             <thead className="sticky top-0 z-10 bg-sidebar text-ink">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold border-r border-line min-w-[180px]">
@@ -78,42 +84,17 @@ export default function TableView({ data, device, devices }: TableViewProps) {
                 <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[140px]">
                   Location
                 </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>pH</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("ph")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>DO</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("do")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[110px]">
-                  <div>NH₃-N</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("nh3n")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>COD</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("cod")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>BOD</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("bod")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>TSS</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("tss")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[100px]">
-                  <div>WQI</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("wqi")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold border-r border-line min-w-[120px]">
-                  <div>Temperature</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("temperature")}</div>
-                </th>
-                <th className="px-4 py-3 text-center font-semibold min-w-[100px]">
-                  <div>Depth</div>
-                  <div className="text-xs font-normal text-muted">{getUnit("depth")}</div>
-                </th>
+                {COLUMNS.map((p, i) => (
+                  <th
+                    key={p.key}
+                    className={`px-4 py-3 text-center font-semibold min-w-[100px] whitespace-nowrap ${
+                      i < COLUMNS.length - 1 ? "border-r border-line" : ""
+                    }`}
+                  >
+                    <div>{p.short ?? p.label}</div>
+                    <div className="text-xs font-normal text-muted">{getUnit(p.key)}</div>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -123,33 +104,11 @@ export default function TableView({ data, device, devices }: TableViewProps) {
                   <td className="px-4 py-3 text-center">
                     {devices.find((d) => d.id === device)?.location || "–"}
                   </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.ph, "ph") ?? row.ph, "ph")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.do, "do") ?? row.do, "do")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.nh3n, "nh3n") ?? row.nh3n, "nh3n")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.cod, "cod") ?? row.cod, "cod")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.bod, "bod") ?? row.bod, "bod")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.tss, "tss") ?? row.tss, "tss")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.wqi, "wqi") ?? row.wqi, "wqi")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.temperature, "temperature") ?? row.temperature, "temperature")}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {formatPollutantValue(convert(row.depth, "depth") ?? row.depth, "depth")}
-                  </td>
+                  {COLUMNS.map((p) => (
+                    <td key={p.key} className="px-4 py-3 text-center">
+                      {cell(row, p.key)}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

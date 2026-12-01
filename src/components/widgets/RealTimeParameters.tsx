@@ -14,6 +14,22 @@ interface RealTimeParametersProps {
 }
 
 /**
+ * Display range [min, max] for each parameter's bar; anything not listed uses
+ * 0–100. The mV channels can be negative, so they get a symmetric range.
+ */
+const BAR_RANGES: Record<string, [number, number]> = {
+  temperature: [0, 50],
+  pHmV: [-500, 500],
+  ORP: [-500, 500],
+  HDO: [0, 20],
+  HDOpercent: [0, 200],
+  TRYP: [0, 500],
+  TRYPppb: [0, 500],
+  CDOM: [0, 500],
+  CDOMtemperature: [0, 500],
+};
+
+/**
  * Format an ISO timestamp as a relative "Xs ago" / "Xm ago" string,
  * relative to the current time at render. Returns "" when the value
  * is missing / unparseable.
@@ -179,11 +195,12 @@ export default function RealTimeParameters({
             const ago = formatAgo(at, now);
             const agoColor = freshnessColor(at, now);
 
-            // Calculate bar width based on parameter range
-            let maxValue = 100;
-            if (param.key === "temperature") maxValue = 50;
-
-            const percentage = Math.min((rawValue / maxValue) * 100, 100);
+            // Bar width from the parameter's display range (default 0–100)
+            const [barMin, barMax] = BAR_RANGES[param.key] ?? [0, 100];
+            const percentage = Math.min(
+              Math.max(((rawValue - barMin) / (barMax - barMin)) * 100, 0),
+              100,
+            );
 
             return (
               <div

@@ -26,7 +26,7 @@ const BASE_UNITS: Record<string, string> = {
   TRYP:        "ppb",   // TRYP TempCorr
   CDOM:        "µg/L",
   ORP:         "mV",
-  nh4:         "mg/L",
+  nh4:         "mg/L-N", // ammonium as nitrogen (Proteus "NH4 mg/L-N")
   HDO:         "mg/L",
   HDOpercent:  "%",
   CDOMtemperature: "µg/L", // CDOM TempCorr (key is historical)

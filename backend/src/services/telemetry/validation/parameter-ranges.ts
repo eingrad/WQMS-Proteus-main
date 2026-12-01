@@ -29,7 +29,7 @@ export const INSTRUMENT_RANGES = {
   TRYP: { min: 0, max: 100000, unit: "ppb" },
   CDOM: { min: 0, max: 100000, unit: "µg/L" },
   ORP: { min: -500, max: 500, unit: "mV" },
-  nh4: { min: 0, max: 100, unit: "mg/L" },
+  nh4: { min: 0, max: 100, unit: "mg/L-N" },
   HDO: { min: 0, max: 20, unit: "mg/L" },
   HDOpercent: { min: 0, max: 200, unit: "%" },
   CDOMtemperature: { min: 0, max: 100000, unit: "µg/L" }, // CDOM TempCorr (key is historical)

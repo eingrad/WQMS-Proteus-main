@@ -38,7 +38,8 @@ export default function DashboardPage() {
   const [devicesLoading, setDevicesLoading] = useState(true);
 
   const [device, setDevice] = useState("");
-  const [params, setParams] = useState<string[]>([PARAMETERS[0].key]);
+  // Default chart: pH (not WQI, which is unavailable while TSS isn't measured)
+  const [params, setParams] = useState<string[]>(["ph"]);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [average, setAverage] = useState<
@@ -179,17 +180,12 @@ export default function DashboardPage() {
           parameters: ALL_PARAM_KEYS,
         });
 
+        // One column per parameter: { t, ph, do, ..., CDOMtemperature }
         const transformed = data.timeSeries.map((item: any) => ({
           t: item.bucket,
-          ph: item.ph_avg ?? null,
-          do: item.do_avg ?? null,
-          nh3n: item.nh3n_avg ?? null,
-          cod: item.cod_avg ?? null,
-          bod: item.bod_avg ?? null,
-          tss: item.tss_avg ?? null,
-          wqi: item.wqi_avg ?? null,
-          temperature: item.temperature_avg ?? null,
-          depth: item.depth_avg ?? null,
+          ...Object.fromEntries(
+            PARAMETERS.map((p) => [p.key, item[`${p.key}_avg`] ?? null]),
+          ),
         }));
 
         setTableData(transformed);
@@ -522,13 +518,28 @@ export default function DashboardPage() {
                     <div className="h-96 flex items-center justify-center">
                       <div className="text-red-600">{chartError}</div>
                     </div>
-                  ) : chartData.length === 0 ? (
+                  ) : chartData.length === 0 ||
+                    !chartData.some((point) => params.some((p) => point[p] != null)) ? (
                     <div className="h-96">
-                      <EmptyState
-                        compact
-                        title="No Chart Data"
-                        message="The device may be offline or no data has been recorded yet."
-                      />
+                      {chartData.length > 0 && params[0] === "wqi" ? (
+                        <EmptyState
+                          compact
+                          title="WQI Unavailable"
+                          message="The WQI needs pH, DO, BOD, COD, NH₃-N and TSS, plus temperature, and at least one of these isn't measured."
+                        />
+                      ) : chartData.length > 0 ? (
+                        <EmptyState
+                          compact
+                          title="Not Measured"
+                          message={`No ${selectedParamsMeta[0]?.label ?? "values"} readings in the last hour.`}
+                        />
+                      ) : (
+                        <EmptyState
+                          compact
+                          title="No Chart Data"
+                          message="The device may be offline or no data has been recorded yet."
+                        />
+                      )}
                     </div>
                   ) : (
                     <LineSensorChart data={chartData} params={params} />

@@ -109,7 +109,7 @@ const DEFAULT_PARAMETERS = [
   { key: "TRYP",        label: "TRYP TempCorr", unit: "ppb"  }, // temperature-corrected tryptophan  
   { key: "CDOM",        label: "CDOM",         unit: "µg/L" },
   { key: "ORP",         label: "ORP",          unit: "mV"   },
-  { key: "nh4",         label: "NH4",          unit: "mg/L" }, // shown as "NH4 (mg/L-N)", as on the Proteus
+  { key: "nh4",         label: "NH4",          unit: "mg/L-N" }, // "NH4 (mg/L-N)", as on the Proteus
   { key: "HDO",         label: "HDO",          unit: "mg/L" },
   { key: "HDOpercent",  label: "HDO%",         unit: "%"    },
   { key: "CDOMtemperature", label: "CDOM TempCorr", unit: "µg/L" }, // key is historical: this is temperature-corrected CDOM, not a temperature
@@ -376,7 +376,8 @@ export const generateReportData = async (
     parameters.includes(p.key),
   ).map((p) => {
     const unit = units?.[p.key] ?? p.unit;
-    return { ...p, unit: AS_NITROGEN.has(p.key) ? `${unit}-N` : unit };
+    const asN = AS_NITROGEN.has(p.key) && !unit.endsWith("-N");
+    return { ...p, unit: asN ? `${unit}-N` : unit };
   });
 
   return {

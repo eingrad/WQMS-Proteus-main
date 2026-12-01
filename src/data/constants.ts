@@ -5,17 +5,38 @@ import { useUnits } from "../context/UnitContext";
 // Device list
 export const DEVICES = [{ id: "PRG01", name: "Pengerang" }];
 
-// Water quality measurement parameters (Malaysia NWQS)
-export const PARAMETERS = [
+export interface Parameter {
+  key: string;
+  label: string;
+  unit: string;
+  /** Shorter label for narrow places such as table headers. */
+  short?: string;
+}
+
+// Water quality measurement parameters (Malaysia NWQS core set, then the
+// other Proteus channels). This list drives the dashboard (live panel, chart
+// picker, table), analytics and the station panel.
+export const PARAMETERS: Parameter[] = [
   { key: "wqi", label: "WQI", unit: "" }, // Water Quality Index (dimensionless, 0–100)
   { key: "ph", label: "pH", unit: "pH" },
-  { key: "do", label: "Dissolved Oxygen", unit: "mg/L" },
-  { key: "nh3n", label: "NH₃-N", unit: "mg/L" },
+  { key: "do", label: "Dissolved Oxygen", unit: "mg/L", short: "DO" }, // from HDO %Sat at site salinity
+  { key: "nh3n", label: "NH₃-N", unit: "mg/L" }, // from NH4, pH and temperature
   { key: "cod", label: "COD", unit: "mg/L" },
   { key: "bod", label: "BOD", unit: "mg/L" },
   { key: "tss", label: "TSS", unit: "mg/L" },
   { key: "temperature", label: "Temperature", unit: "°C" },
   { key: "depth", label: "Depth", unit: "m" },
+  // Proteus channels, labelled as on the Proteus Manager screen
+  { key: "pHmV", label: "pH mV", unit: "mV" },
+  { key: "ORP", label: "ORP", unit: "mV" },
+  { key: "turbidity", label: "Turbidity", unit: "NTU" },
+  { key: "nh4", label: "NH4", unit: "mg/L-N" },
+  { key: "HDO", label: "HDO", unit: "mg/L" }, // probe's own value, fresh-water basis
+  { key: "HDOpercent", label: "HDO %Sat", unit: "%" },
+  { key: "TRYP", label: "TRYP TempCorr", unit: "ppb" },
+  { key: "TRYPppb", label: "TRYP", unit: "ppb" },
+  { key: "CDOM", label: "CDOM", unit: "µg/L" },
+  { key: "CDOMtemperature", label: "CDOM TempCorr", unit: "µg/L" }, // key is historical
 ];
 
 /**
