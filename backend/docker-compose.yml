@@ -1,0 +1,72 @@
+# Explicit project name so this stack is isolated in Docker Desktop and
+# its volumes/network are namespaced as "proteus-wqs_*" regardless of the
+# folder it runs from (otherwise Compose defaults to the folder name "backend").
+name: proteus-wqs
+
+services:
+  # PostgreSQL with TimescaleDB Extension
+  database:
+    image: timescale/timescaledb:latest-pg15
+    container_name: proteus-db
+    environment:
+      POSTGRES_USER: proteus
+      POSTGRES_PASSWORD: secure_password_change_me
+      POSTGRES_DB: proteus_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - proteus_postgres_data:/var/lib/postgresql/data
+    networks:
+      - proteus-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proteus"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: proteus-redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - proteus_redis_data:/data
+    networks:
+      - proteus-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # MQTT Broker (Eclipse Mosquitto)
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: proteus-mqtt
+    ports:
+      - "1884:1883" # MQTT
+      - "9002:9001" # WebSocket
+    volumes:
+      - ./mqtt/config:/mosquitto/config
+      - proteus_mqtt_data:/mosquitto/data
+      - proteus_mqtt_logs:/mosquitto/log
+    networks:
+      - proteus-network
+    restart: unless-stopped
+
+volumes:
+  proteus_postgres_data:
+    driver: local
+  proteus_redis_data:
+    driver: local
+  proteus_mqtt_data:
+    driver: local
+  proteus_mqtt_logs:
+    driver: local
+
+networks:
+  proteus-network:
+    driver: bridge

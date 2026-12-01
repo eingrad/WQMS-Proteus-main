@@ -1,0 +1,220 @@
+# AquaMind — Production Deployment (office server + Cloudflare Tunnel + EMQX Cloud)
+
+Runs the web app, API, database and cache on your office machine and publishes
+it through a **Cloudflare Tunnel**: **no port forwarding, no public IP, no
+inbound firewall rules.** Sensor data goes through **EMQX Cloud** (a hosted
+MQTT broker): the Raspberry Pi publishes to it and the backend subscribes to it,
+both over **outbound TLS** connections.
+
+```
+Web:   browser ─▶ Cloudflare (https://wqmscloud.com) ──tunnel──▶ cloudflared ─▶ nginx ─┬─ /api ─▶ backend ─▶ db/redis
+                                                                                        └─ /*   ─▶ React app
+MQTT:  Raspberry Pi ──mqtts :8883──▶ EMQX Cloud ◀──mqtts :8883── backend (subscribes)
+```
+
+**MQTT topics** — `eetsb/<site>/<device>/<channel>`, e.g. `eetsb/sea-site01/proteus01/telemetry`:
+
+| Topic | Direction | Content | Used by the backend |
+|---|---|---|---|
+| `…/telemetry` | device → cloud | readings, once a minute | ✅ subscribed |
+| `…/status` | device → cloud | `online` / `offline` (retained, Last Will) | – |
+| `…/event` | device → cloud | `modbus_error`, `no_data`, `bad_data` | – |
+| `…/cmd` | cloud → device | `ping`, `set_interval`, `set_wipe_interval` | – |
+| `…/ack` | device → cloud | command replies | – |
+
+## Containers
+| Service     | Purpose                                   | Published |
+|-------------|-------------------------------------------|-----------|
+| cloudflared | Outbound tunnel to Cloudflare             | none (outbound) |
+| frontend    | Nginx: serves the app + proxies `/api`    | none |
+| backend     | API, Prisma, Puppeteer; MQTT subscriber   | none (outbound to EMQX Cloud) |
+| database    | PostgreSQL + TimescaleDB                  | none |
+| redis       | cache                                     | none |
+
+**Nothing is published on the host.** No `ufw`/router/security-group changes.
+There is no MQTT broker in this stack.
+
+---
+
+## 1. One-time: push this code to git (from your PC)
+```powershell
+cd "WQS-Aquamind"
+git init
+git add .
+git commit -m "Add Docker production deployment"
+git branch -M main
+git remote add origin git@github.com:<you>/aquamind.git
+git push -u origin main
+```
+> ⚠️ This repo is in OneDrive — set `src/assets/` to "Always keep on this
+> device" before committing, or images commit as empty cloud placeholders.
+
+## 2. On the office server: install Docker + git
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER     # then log out & back in
+docker --version && docker compose version
+```
+
+## 3. Cloudflare Tunnel — create it and add ONE public hostname
+1. Cloudflare → **Zero Trust → Networks → Tunnels → Create a tunnel** → type **Cloudflared**.
+2. Name it (e.g. `aquamind`) and **copy the token** (the long `eyJ...` string after `--token`). → goes in `.env.prod`.
+3. Add a **Public Hostname** (the web app):
+   - Subdomain: *(blank)*  Domain: **wqmscloud.com**  Type: **HTTP**  URL: **frontend:80**
+4. It auto-creates its (proxied) DNS record — you don't add A records manually.
+
+MQTT does **not** go through the tunnel.
+
+## 4. Clone the code & configure secrets
+```bash
+git clone git@github.com:<you>/aquamind.git
+cd aquamind                        # the repo root (was WQS-Aquamind/)
+cp .env.prod.example .env.prod
+nano .env.prod
+```
+Fill in: `DOMAIN`, `CLOUDFLARE_TUNNEL_TOKEN`, `DB_PASSWORD`, `JWT_SECRET`,
+`JWT_REFRESH_SECRET`, `INTERNAL_API_SECRET`, and the four `MQTT_*` values from
+step 5. The stack refuses to start while any `MQTT_*` value is empty.
+```bash
+openssl rand -hex 48   # JWT_SECRET (run again for JWT_REFRESH_SECRET)
+openssl rand -hex 32   # INTERNAL_API_SECRET
+```
+
+## 5. Set up EMQX Cloud (broker, logins, permissions)
+1. **Deployment.** In the [EMQX Cloud console](https://cloud.emqx.com), create a
+   deployment (Serverless is enough for a few stations). From its **Overview**
+   page, copy the **address** (e.g. `d270671a.ala.asia-southeast1.emqxsl.com`).
+   Ports: **8883** = MQTT over TLS (use this), **8084** = WebSocket over TLS
+   (path `/mqtt`). EMQX Cloud does not accept unencrypted or anonymous
+   connections.
+2. **Logins** — *Access Control → Authentication*, add:
+   - **`proteus-backend`** with a strong password — the backend's login.
+   - **One login per device**, named **exactly the device's MQTT identifier**
+     in the app (e.g. **`proteus01`**), each with its own strong password.
+3. **Permissions** — *Access Control → Authorization*. Rules are checked in
+   order and the first match wins (username rules before "all users" rules):
+
+   | Applies to | Action | Topic | Permission |
+   |---|---|---|---|
+   | Username `proteus01` | Subscribe | `eetsb/+/proteus01/cmd` | Allow |
+   | Username `proteus01` | Publish | `eetsb/+/proteus01/#` | Allow |
+   | Username `proteus-backend` | Subscribe | `eetsb/+/+/telemetry` | Allow |
+   | All users | Publish & Subscribe | `#` | Deny |
+
+   Each device may publish **only** under its own device segment, so one
+   compromised device can't send readings as another station (the backend
+   also rejects telemetry whose payload `device` differs from the topic's).
+   The last rule denies everything else (Serverless has no "allow-list mode"
+   switch, so the deny-all rule does that job). Add a pair of `proteus0N`
+   rules per new device. Check the exact labels on the Authorization page.
+4. **Put the backend's values in `.env.prod`:**
+   ```
+   MQTT_BROKER_URL=mqtts://d270671a.ala.asia-southeast1.emqxsl.com:8883
+   MQTT_USERNAME=proteus-backend
+   MQTT_PASSWORD=<its password>
+   MQTT_TOPIC=eetsb/+/+/telemetry
+   ```
+   The broker's certificate is issued by DigiCert, which Node trusts by
+   default, so the backend needs no CA file.
+
+## 6. Build & start
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+```
+First run builds images and runs DB migrations automatically. Check:
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f backend cloudflared
+```
+In `cloudflared` logs look for `Registered tunnel connection`; in `backend`,
+`✅ MQTT connected to broker` followed by `📥 MQTT subscribed to: eetsb/+/+/telemetry`.
+
+## 7. Seed the first admin user (one time)
+```bash
+docker compose -f docker-compose.prod.yml exec backend npx ts-node prisma/seed.ts
+```
+
+Visit **https://wqmscloud.com** — done.
+
+## 8. The Raspberry Pi's telemetry (what the backend expects)
+The Pi connects straight to EMQX Cloud over TLS (outbound port 8883 — no ports
+to open on its network) and publishes one message per minute to
+`eetsb/<site>/<device>/telemetry`:
+```json
+{
+  "ts": "2026-11-05T09:20:00Z",
+  "seq": 10452,
+  "device": "proteus01",
+  "data": {
+    "temp_c": 29.62, "turb_ntu": 0.33, "tryp_tc": 67.86, "cdom_tc": 135.29,
+    "ph": 4.37, "orp_mv": 236.5, "nh4_mgl_n": 10.66, "ph_mv": 177.4,
+    "hdo_sat_pct": 82.6, "hdo_mgl": 6.28, "cdom_ugl": 114.46, "bod_mgl": 38.86,
+    "cod_mgl": 39.27, "tryp_ppb": 42.39, "p15": -1.0, "p16": -1.0
+  },
+  "status": { "time_valid": true, "mcu_errors": 0, "buffered": 0, "poll_s": 60, "uptime_s": 3600 }
+}
+```
+How the backend reads it (`PI_FIELD_MAP` in
+[backend/src/services/mqtt.service.ts](backend/src/services/mqtt.service.ts)):
+
+| Field | Proteus column | App parameter |
+|---|---|---|
+| `temp_c` | Temp deg C | `temperature` |
+| `turb_ntu` | Turb NTU | `turbidity` |
+| `tryp_tc` | TRYP TempCorr | `TRYP` (ppb) |
+| `cdom_tc` | CDOM TempCorr | `CDOMtemperature` (µg/L; the key name is historical, it is not a temperature) |
+| `ph` | pH units | `ph` |
+| `orp_mv` | ORP mV | `ORP` |
+| `nh4_mgl_n` | NH4 mg/L-N | `nh4` → NH₃-N is calculated from it |
+| `ph_mv` | pH mV | `pHmV` |
+| `hdo_sat_pct` | HDO %Sat | `HDOpercent` → DO is calculated from it (site salinity) |
+| `hdo_mgl` | HDO mg/l | `HDO` (kept raw; the probe assumes fresh water) |
+| `cdom_ugl` | CDOM ug/l | `CDOM` (µg/L) |
+| `bod_mgl` | BOD mg/L | `bod` |
+| `cod_mgl` | COD mg/L | `cod` |
+| `tryp_ppb` | TRYP ppb | `TRYPppb` |
+| `p15`, `p16` | unused Proteus slots (-1) | ignored |
+
+- **Keep four things identical** (`proteus01` here): the EMQX login, the topic's
+  device segment, the payload's `device`, and the device's **MQTT identifier**
+  in the app. Telemetry whose `device` differs from the topic is rejected.
+- **`ts` must be UTC with a trailing `Z`.** If the Pi reports
+  `"time_valid": false`, its clock can't be trusted and the backend records the
+  reading at the minute it was received instead.
+- **Duplicates are skipped**: a second message for the same device and `ts`
+  (MQTT redelivery, or buffered readings re-sent) is not stored twice.
+- `status`, `event`, `ack` and `cmd` are not used by the backend yet.
+
+---
+
+## Updating after a code change
+```bash
+git pull
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+```
+
+## Backups
+```bash
+docker compose -f docker-compose.prod.yml exec database \
+  pg_dump -U proteus proteus_db | gzip > backup_$(date +%F).sql.gz
+```
+
+## Notes
+- **Building needs ~2 GB RAM** (the frontend bundle is large). Add swap on a small box.
+- **The office machine must stay powered on with internet** for the site and
+  data ingestion. `restart: unless-stopped` brings the stack back after reboots.
+  While the backend is down, EMQX does not keep the Pi's messages for it (the
+  backend connects with a clean session), so readings sent during the outage
+  are not stored.
+- **If a client can't connect to EMQX Cloud:**
+  - *Not authorized* → check the login/password and the Authorization rules.
+  - *TLS / handshake error* → connect by **hostname**, not IP (EMQX Cloud needs
+    SNI). If the Pi's CA bundle is old, download the CA certificate from the
+    deployment's Overview page and use `c.tls_set(ca_certs="emqxsl-ca.crt")`.
+  - *Port 8883 blocked* on the Pi's network → use WebSocket over TLS:
+    `mqtt.Client(..., transport="websockets")`, `c.ws_set_options(path="/mqtt")`,
+    `c.connect(host, 8084)`.
+- **Build on the server** (same CPU arch) so the Prisma engine binary matches.
+- **Local development** still uses the Mosquitto in `backend/docker-compose.yml`
+  (`mqtt://localhost:1884`, anonymous) — MQTT is the same protocol, so the
+  backend code is identical; only `.env` differs.

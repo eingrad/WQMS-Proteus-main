@@ -1,0 +1,135 @@
+# Production stack for AquaMind Water Quality System.
+# Office-server deployment: published via Cloudflare Tunnel (no port forwarding,
+# no public IP, no inbound firewall rules). MQTT uses EMQX Cloud (hosted), which
+# both the Raspberry Pi and this backend connect to OUTBOUND over TLS — there is
+# no broker in this stack.
+#
+# Run from the WQS-Aquamind/ directory:
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+name: proteus-wqs-prod
+
+services:
+  # ── PostgreSQL + TimescaleDB ────────────────────────────────
+  database:
+    image: timescale/timescaledb:latest-pg15
+    container_name: proteus-prod-db
+    environment:
+      POSTGRES_USER: proteus
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: proteus_db
+    volumes:
+      - prod_postgres_data:/var/lib/postgresql/data
+    networks: [proteus-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proteus"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ───────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: proteus-prod-redis
+    volumes:
+      - prod_redis_data:/data
+    networks: [proteus-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ── Backend API (Express + Prisma + Puppeteer) ──────────────
+  # Subscribes to EMQX Cloud (outbound mqtts) for live sensor data.
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: proteus-backend:latest
+    container_name: proteus-prod-backend
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5001
+      API_PREFIX: /api
+      DATABASE_URL: postgresql://proteus:${DB_PASSWORD}@database:5432/proteus_db
+      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_TTL: 3600
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRY: 7d
+      JWT_REFRESH_EXPIRES_IN: 7d
+      JWT_ISSUER: proteus-api
+      JWT_AUDIENCE: proteus-client
+      SENSOR_TIMEZONE_OFFSET: 8
+      # Seawater site: salinity (‰) for the NH₃-N calculation from ammonium-N
+      SITE_SALINITY_PPT: ${SITE_SALINITY_PPT:-35}
+      CORS_ORIGIN: https://${DOMAIN}
+      LOG_LEVEL: info
+      # EMQX Cloud — all four are required (set in .env.prod; see DEPLOY.md §5).
+      # Compose refuses to start if any is missing, so a wrong/empty topic can't
+      # silently leave the backend listening to nothing.
+      MQTT_BROKER_URL: ${MQTT_BROKER_URL:?set MQTT_BROKER_URL in .env.prod (mqtts://<deployment>.emqxsl.com:8883)}
+      MQTT_USERNAME: ${MQTT_USERNAME:?set MQTT_USERNAME in .env.prod (the backend's EMQX login)}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env.prod}
+      MQTT_TOPIC: ${MQTT_TOPIC:?set MQTT_TOPIC in .env.prod (eetsb/+/+/telemetry)}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-notifications@proteus.local}
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
+    volumes:
+      - prod_uploads:/app/uploads
+      - prod_reports:/app/reports/generated
+    networks: [proteus-net]
+    restart: unless-stopped
+
+  # ── Frontend (static React build served by Nginx) ───────────
+  # Nginx serves the SPA and reverse-proxies /api + /health to the backend,
+  # so cloudflared only needs to point at this one service.
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_REFRESH_INTERVAL: ${VITE_REFRESH_INTERVAL:-60000}
+    image: proteus-frontend:latest
+    container_name: proteus-prod-frontend
+    depends_on: [backend]
+    networks: [proteus-net]
+    restart: unless-stopped
+
+  # ── Cloudflare Tunnel ───────────────────────────────────────
+  # Outbound-only connection to Cloudflare. Configure ONE public hostname in
+  # the Cloudflare Zero Trust dashboard, then paste the token in .env.prod:
+  #   ${DOMAIN}        -> http://frontend:80   (the web app)
+  # (MQTT does not go through the tunnel — the Pi connects to EMQX Cloud.)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: proteus-prod-cloudflared
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [frontend]
+    networks: [proteus-net]
+    restart: unless-stopped
+
+volumes:
+  prod_postgres_data:
+  prod_redis_data:
+  prod_uploads:
+  prod_reports:
+
+networks:
+  proteus-net:
+    driver: bridge
