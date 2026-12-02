@@ -3,8 +3,15 @@ import { getTimeSeriesData } from "./telemetry.service";
 import { getDeviceById } from "./device.service";
 import { convertToDisplayUnit, BASE_UNITS } from "../utils/unit-conversion";
 import { expectedReadingsForInterval } from "./telemetry/aggregation/parameter-cadence";
+import { HIDDEN_PARAMETERS } from "./telemetry/queries/parameter-mapping";
 
 /** Row granularities a caller can pick for the report's Sensor Data table. */
+/**
+ * Report dates and times are shown in Malaysian time. The production
+ * containers run on UTC, so every date format must name the zone explicitly.
+ */
+const REPORT_TIME_ZONE = "Asia/Kuala_Lumpur";
+
 export const REPORT_INTERVALS = ["1m", "1h"] as const;
 export type ReportInterval = (typeof REPORT_INTERVALS)[number];
 
@@ -221,8 +228,13 @@ export const generateReportData = async (
   const interval: "1m" | "1h" | "1d" =
     options.interval ?? (frequency === "weekly" ? "1d" : "1h");
 
-  // Get parameters to include
-  const parameters = options.parameters || DEFAULT_PARAMETERS.map((p) => p.key);
+  // Get parameters to include: by default every parameter the app shows
+  // (the hidden Proteus channels are left out, as on the website)
+  const parameters =
+    options.parameters ||
+    DEFAULT_PARAMETERS.filter((p) => !HIDDEN_PARAMETERS.has(p.key)).map(
+      (p) => p.key,
+    );
 
   // Fetch telemetry data using the device's actual ID, then fill in
   // placeholder rows for buckets the SQL omitted because they had zero
@@ -384,8 +396,8 @@ export const generateReportData = async (
     deviceId: device.deviceCode,
     deviceName: device.location || device.deviceCode,
     location: device.location || "Unknown",
-    dateRange: `${startDate.toLocaleDateString("en-MY")} - ${endDate.toLocaleDateString("en-MY")}`,
-    generatedOn: new Date().toLocaleString("en-MY"),
+    dateRange: `${startDate.toLocaleDateString("en-MY", { timeZone: REPORT_TIME_ZONE })} - ${endDate.toLocaleDateString("en-MY", { timeZone: REPORT_TIME_ZONE })}`,
+    generatedOn: new Date().toLocaleString("en-MY", { timeZone: REPORT_TIME_ZONE }),
     frequency,
     interval,
     intervalLabel: INTERVAL_LABELS[interval],
@@ -503,18 +515,22 @@ const calculateAvailability = (
         let dateStr: string;
         if (frequency === "daily") {
           dateStr = date.toLocaleTimeString("en-MY", {
+            timeZone: REPORT_TIME_ZONE,
             hour: "2-digit",
             minute: "2-digit",
           });
         } else if (interval !== "1d") {
           dateStr = date.toLocaleString("en-MY", {
+            timeZone: REPORT_TIME_ZONE,
             month: "short",
             day: "2-digit",
             hour: "2-digit",
             minute: "2-digit",
           });
         } else {
-          dateStr = date.toLocaleDateString("en-MY");
+          dateStr = date.toLocaleDateString("en-MY", {
+            timeZone: REPORT_TIME_ZONE,
+          });
         }
 
         const periodPercentage =

@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { ChevronDown, Check, X } from "lucide-react";
 
 type Props = {
@@ -22,10 +22,10 @@ export default function ParamDropdown({
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const label =
-    selectedParams.length === PARAMETERS.length
+    selectedParams.length === DISPLAY_PARAMETERS.length
       ? "All Parameters"
       : selectedParams.length === 1
-        ? PARAMETERS.find((p) => p.key === selectedParams[0])?.label
+        ? DISPLAY_PARAMETERS.find((p) => p.key === selectedParams[0])?.label
         : `${selectedParams.length} Parameters`;
 
   // Close when clicking outside or pressing Escape
@@ -144,7 +144,7 @@ export default function ParamDropdown({
 
           {/* Parameter Options */}
           <div className="custom-scrollbar max-h-72 overflow-y-auto py-1">
-            {PARAMETERS.map((param) => {
+            {DISPLAY_PARAMETERS.map((param) => {
               const isSelected = selectedParams.includes(
                 param.key
               );

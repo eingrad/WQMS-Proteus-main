@@ -230,18 +230,7 @@
         <p><strong>BOD Average:</strong> <%= summary.avgBod %> <%= summary.units.bod %></p>
         <p><strong>TSS Average:</strong> <%= summary.avgTss %> <%= summary.units.tss %></p>
         <p><strong>Depth Average:</strong> <%= summary.avgDepth %> <%= summary.units.depth %></p>
-        <p><strong>Pressure Average:</strong> <%= summary.avgPressure %> <%= summary.units.pressure %></p>
-        <p><strong>pHmV Average:</strong> <%= summary.avgPHmV %> <%= summary.units.pHmV %></p>
-        <p><strong>Turbidity Average:</strong> <%= summary.avgTurbidity %> <%= summary.units.turbidity %></p>
-        <p><strong>TRYP TempCorr Average:</strong> <%= summary.avgTRYP %> <%= summary.units.TRYP %></p>
-        <p><strong>CDOM Average:</strong> <%= summary.avgCDOM %> <%= summary.units.CDOM %></p>
-        <p><strong>ORP Average:</strong> <%= summary.avgORP %> <%= summary.units.ORP %></p>
-        <p><strong>NH4 Average:</strong> <%= summary.avgNh4 %> <%= summary.units.nh4 %></p>
-        <p><strong>HDO Average:</strong> <%= summary.avgHDO %> <%= summary.units.HDO %></p>
-        <p><strong>HDOpercent Average:</strong> <%= summary.avgHDOpercent %> <%= summary.units.HDOpercent %></p>
-        <p><strong>CDOM TempCorr Average:</strong> <%= summary.avgCDOMtemperature %> <%= summary.units.CDOMtemperature %></p>
-        <p><strong>TRYP Average:</strong> <%= summary.avgTRYPppb %> <%= summary.units.TRYPppb %></p>
-        <p style="font-size: 10px; color: #555; margin-top: 8px;">* NH₃-N (ammoniacal nitrogen, NH₃ + NH₄⁺ as N) is calculated from the probe's ammonium-N reading (ion-selective electrode), corrected for pH, temperature and the site's salinity (Florida DEP un-ionized ammonia SOP, 2001, Appendix III).<br>** Dissolved oxygen is calculated from the probe's oxygen saturation (HDO %Sat) and water temperature, using seawater oxygen solubility at the site's salinity (Benson &amp; Krause; APHA 4500-O). The probe's own HDO mg/L assumes fresh water.</p>
+        <p style="font-size: 10px; color: #555; margin-top: 8px;">* NH₃-N (ammoniacal nitrogen, NH₃ + NH₄⁺ as N) is calculated from the probe's ammonium-N reading (ion-selective electrode), corrected for pH, temperature and the site's salinity (Florida DEP un-ionized ammonia SOP, 2001, Appendix III).<br>** Dissolved oxygen is calculated from the probe's oxygen saturation and water temperature, using seawater oxygen solubility at the site's salinity (Benson &amp; Krause; APHA 4500-O).</p>
       </div>
     </div>
 

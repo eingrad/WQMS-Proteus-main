@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X, ChevronDown, BellRing, Info } from "lucide-react";
 import * as thresholdService from "../../services/alert-threshold.service";
+import { DISPLAY_PARAMETERS, PARAMETERS } from "../../data/constants";
 
 interface ThresholdFormProps {
   threshold?: any; // Existing threshold for editing (null for new)
@@ -8,16 +9,25 @@ interface ThresholdFormProps {
   onSuccess: () => void;
 }
 
-const parameters = [
-  { value: "ph",          label: "pH" },
-  { value: "do",          label: "Dissolved Oxygen (DO)" },
-  { value: "nh3n",        label: "NH₃-N" },
-  { value: "cod",         label: "COD" },
-  { value: "bod",         label: "BOD" },
-  { value: "tss",         label: "TSS" },
-  { value: "temperature", label: "Temperature" },
-  { value: "depth",       label: "Depth" },
-];
+/**
+ * Parameters offered for thresholds: those shown in the app, except WQI (it is
+ * calculated per period, not a reading that alerts are evaluated against).
+ * When editing an older threshold on a hidden parameter, that parameter is
+ * kept in the list so the form doesn't silently switch it.
+ */
+const parameterOptions = (current?: string) =>
+  PARAMETERS.filter(
+    (p) =>
+      p.key !== "wqi" &&
+      (p.key === current || DISPLAY_PARAMETERS.some((d) => d.key === p.key)),
+  ).map((p) => ({
+    value: p.key,
+    label: p.short ? `${p.label} (${p.short})` : p.label,
+    unit: p.unit,
+  }));
+
+/** Parameters whose readings can be negative (millivolt channels). */
+const SIGNED_PARAMETERS = new Set(["pHmV", "ORP"]);
 
 const operators = [
   { value: ">", label: "> Greater than" },
@@ -48,13 +58,19 @@ export default function ThresholdForm({
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const parameters = parameterOptions(threshold?.parameter);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
     // Validation
-    if (!formData.value || parseFloat(formData.value) < 0) {
+    const value = parseFloat(formData.value);
+    if (
+      formData.value === "" ||
+      !Number.isFinite(value) ||
+      (value < 0 && !SIGNED_PARAMETERS.has(formData.parameter))
+    ) {
       setError("Please enter a valid threshold value");
       return;
     }
@@ -323,7 +339,12 @@ export default function ThresholdForm({
                       value: e.target.value,
                     })
                   }
-                  placeholder="Enter threshold value"
+                  placeholder={(() => {
+                    // Thresholds compare against stored values, so they are
+                    // entered in the parameter's base unit.
+                    const unit = parameters.find((p) => p.value === formData.parameter)?.unit;
+                    return unit && unit !== "pH" ? `Enter threshold value (${unit})` : "Enter threshold value";
+                  })()}
                   className={inputClass}
                   required
                 />

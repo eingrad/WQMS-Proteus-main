@@ -22,12 +22,12 @@ import { getTimeSeriesData } from "../../services/telemetry.service";
 import { malaysiaDayStart, malaysiaDayEnd } from "../../utils/dateFormat";
 
 // Constants
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { useUnits } from "../../context/UnitContext";
 import TableView from "../../components/widgets/TableView.tsx";
 import EmptyState from "../../components/common/EmptyState.tsx";
 
-const ALL_PARAM_KEYS = PARAMETERS.map((p) => p.key).join(",");
+const ALL_PARAM_KEYS = DISPLAY_PARAMETERS.map((p) => p.key).join(",");
 
 export default function DashboardPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -184,7 +184,7 @@ export default function DashboardPage() {
         const transformed = data.timeSeries.map((item: any) => ({
           t: item.bucket,
           ...Object.fromEntries(
-            PARAMETERS.map((p) => [p.key, item[`${p.key}_avg`] ?? null]),
+            DISPLAY_PARAMETERS.map((p) => [p.key, item[`${p.key}_avg`] ?? null]),
           ),
         }));
 
@@ -224,7 +224,7 @@ export default function DashboardPage() {
   }, [device, average, view, startDate, endDate]);
 
   const selectedParamsMeta = params.map(
-    (p) => PARAMETERS.find((param) => param.key === p)!,
+    (p) => DISPLAY_PARAMETERS.find((param) => param.key === p)!,
   );
   const displayTitle =
     params.length === 1
@@ -482,7 +482,7 @@ export default function DashboardPage() {
                         onChange={(e) => setParams([e.target.value])}
                         className="px-4 py-2.5 pr-10 rounded-lg text-sm bg-gradient-to-br from-[#ffffff] to-[#ffffff] border border-slate-200 hover:border-blue-500/40 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all duration-300 cursor-pointer appearance-none min-w-[180px] hover:shadow-lg hover:shadow-blue-500/10 focus:outline-none"
                       >
-                        {PARAMETERS.map((p) => (
+                        {DISPLAY_PARAMETERS.map((p) => (
                           <option
                             key={p.key}
                             value={p.key}

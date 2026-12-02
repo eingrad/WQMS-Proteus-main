@@ -14,8 +14,8 @@ export interface Parameter {
 }
 
 // Water quality measurement parameters (Malaysia NWQS core set, then the
-// other Proteus channels). This list drives the dashboard (live panel, chart
-// picker, table), analytics and the station panel.
+// other Proteus channels). Every stored parameter, used to name and format
+// values (e.g. older alerts); the pages show DISPLAY_PARAMETERS below.
 export const PARAMETERS: Parameter[] = [
   { key: "wqi", label: "WQI", unit: "" }, // Water Quality Index (dimensionless, 0–100)
   { key: "ph", label: "pH", unit: "pH" },
@@ -38,6 +38,32 @@ export const PARAMETERS: Parameter[] = [
   { key: "CDOM", label: "CDOM", unit: "µg/L" },
   { key: "CDOMtemperature", label: "CDOM TempCorr", unit: "µg/L" }, // key is historical
 ];
+
+/**
+ * Proteus channels hidden throughout the web app. Their readings are still
+ * stored and still feed DO (from HDO %Sat) and NH₃-N (from NH4). Reports
+ * leave out the same set (backend: parameter-mapping.ts, HIDDEN_PARAMETERS).
+ */
+const HIDDEN_FROM_DISPLAY = new Set([
+  "pHmV",
+  "ORP",
+  "turbidity",
+  "nh4",
+  "HDO",
+  "HDOpercent",
+  "TRYP",
+  "TRYPppb",
+  "CDOM",
+  "CDOMtemperature",
+]);
+
+/**
+ * Parameters shown in the app: dashboard (live panel, chart picker, table),
+ * Analytics, the station panel and the alert-threshold form.
+ */
+export const DISPLAY_PARAMETERS: Parameter[] = PARAMETERS.filter(
+  (p) => !HIDDEN_FROM_DISPLAY.has(p.key),
+);
 
 /**
  * Hook that returns PARAMETERS with dynamic units from user preferences.

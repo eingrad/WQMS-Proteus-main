@@ -61,8 +61,9 @@ export default function ReportPanel({
     filename: string,
   ) => {
     const response = await api.post(path, body, { responseType: "blob" });
+    const header = response.headers["content-type"];
     const contentType =
-      response.headers["content-type"] || "application/octet-stream";
+      (typeof header === "string" && header) || "application/octet-stream";
     const blob = new Blob([response.data], { type: contentType });
     const downloadUrl = window.URL.createObjectURL(blob);
     const link = document.createElement("a");

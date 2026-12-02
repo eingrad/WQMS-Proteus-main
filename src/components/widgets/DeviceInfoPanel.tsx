@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import DeviceImage from "../../assets/aquamind-logo.png";
+import DeviceImage from "../../assets/proteus-logo-transparent.png";
 import { getDeviceById } from "../../services/device.service";
 import { getTimeSeriesData } from "../../services/telemetry.service";
 import { useUnits } from "../../context/UnitContext";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 
 // Convert decimal degrees to DMS format
 function toDMS(decimal: number, isLat: boolean): string {
@@ -64,7 +64,7 @@ export default function DeviceInfoPanel({
 
         const now = new Date();
         // Water quality parameters (keys match constants.ts / backend <key>_avg fields)
-        const paramList = PARAMETERS.map((p) => p.key).join(",");
+        const paramList = DISPLAY_PARAMETERS.map((p) => p.key).join(",");
 
         // Strategy 1: Try fetching last 3 days with 1m interval (high res, fast for short range)
         const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
@@ -140,7 +140,7 @@ export default function DeviceInfoPanel({
 
         <img
           src={DeviceImage}
-          alt="AquaMind"
+          alt="Proteus Instruments"
           className="w-75 h-65 object-contain rounded-xl mb-4"
         />
 
@@ -203,7 +203,7 @@ export default function DeviceInfoPanel({
               )}
               {latestReading ? (
                 <div className="text-sm space-y-5">
-                  {PARAMETERS.map((p) => (
+                  {DISPLAY_PARAMETERS.map((p) => (
                     <div key={p.key} className="flex justify-between">
                       <span>{p.label}</span>
                       <span>

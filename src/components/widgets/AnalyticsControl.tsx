@@ -2,7 +2,7 @@ import { memo } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import DateRangePicker from "../widgets/DateRangePicker";
 import ParamDropdown from "./ParamDropdown";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 
 const TIME_AVERAGES = [
   { value: "30m", label: "30 Minute Avg" },
@@ -200,7 +200,7 @@ const AnalyticsControls = memo(function AnalyticsControls({
 
           <div className="flex flex-wrap gap-2">
             {selectedParams.map((key) => {
-              const param = PARAMETERS.find((p) => p.key === key);
+              const param = DISPLAY_PARAMETERS.find((p) => p.key === key);
 
               if (!param) return null;
 

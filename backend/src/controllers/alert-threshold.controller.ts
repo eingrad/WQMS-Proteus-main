@@ -1,30 +1,24 @@
 import { Request, Response } from "express";
 import { z } from "zod";
 import * as thresholdService from "../services/alert-threshold.service";
+import { getParameterColumn } from "../services/telemetry/queries/parameter-mapping";
 
 /**
  * Validation schemas
  */
-// Canonical parameter codes used across the alert pipeline.
-// MQTT ingest produces these names directly, the validator stores them in
-// validation_status.parameter, and alert-evaluation matches alert thresholds
-// against them. Keep this list in sync with backend/src/services/mqtt.service.ts
-// CHANNEL_MAP and the ranges in parameter-ranges.ts.
-const ALERT_PARAMETER_CODES = [
-  "ph",
-  "do",
-  "nh3n",
-  "cod",
-  "bod",
-  "tss",
-  "temperature",
-  "pressure",
-  "depth",
-] as const;
+// Canonical parameter codes used across the alert pipeline: the names MQTT
+// ingest produces (incl. the derived do / nh3n), which alert-evaluation
+// matches thresholds against. Any parameter that is stored (has a column in
+// PARAMETER_DB_MAP) can have a threshold, so this can't drift from the data.
+const alertParameterCode = z
+  .string()
+  .refine((code) => getParameterColumn(code) !== undefined, {
+    message: "Unknown parameter",
+  });
 
 const createThresholdSchema = z.object({
   deviceId: z.string().uuid().optional(),
-  parameter: z.enum(ALERT_PARAMETER_CODES),
+  parameter: alertParameterCode,
   thresholdType: z.enum(["warning", "critical", "emergency"]),
   operator: z.enum([">", "<", ">=", "<=", "=="]),
   value: z.number(),
@@ -33,7 +27,7 @@ const createThresholdSchema = z.object({
 
 const updateThresholdSchema = z.object({
   deviceId: z.string().uuid().optional(),
-  parameter: z.enum(ALERT_PARAMETER_CODES).optional(),
+  parameter: alertParameterCode.optional(),
   thresholdType: z.enum(["warning", "critical", "emergency"]).optional(),
   operator: z.enum([">", "<", ">=", "<=", "=="]).optional(),
   value: z.number().optional(),

@@ -1,5 +1,11 @@
-import Plot from "react-plotly.js";
+import createPlotlyComponent from "react-plotly.js/factory";
+// "plotly.js" is installed as plotly.js-basic-dist-min (see package.json): the
+// prebuilt line/bar/pie bundle. The full build also ships the map traces and
+// their maplibre-gl dependency, which this app never uses.
+import Plotly from "plotly.js";
 import { useUnits } from "../../context/UnitContext";
+
+const Plot = createPlotlyComponent(Plotly);
 
 type Props = {
   data: any[];

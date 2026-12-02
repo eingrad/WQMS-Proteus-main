@@ -40,6 +40,64 @@ export const getParameterColumn = (param: string): string | undefined =>
     : undefined;
 
 /**
+ * Display names, matching the frontend's PARAMETERS labels (Proteus wording
+ * for the Proteus channels). Used in alert notifications.
+ */
+export const PARAMETER_LABELS: Record<string, string> = {
+  ph: "pH",
+  do: "Dissolved Oxygen",
+  nh3n: "NH₃-N",
+  cod: "COD",
+  bod: "BOD",
+  tss: "TSS",
+  temperature: "Temperature",
+  pressure: "Pressure",
+  depth: "Depth",
+  pHmV: "pH mV",
+  turbidity: "Turbidity",
+  TRYP: "TRYP TempCorr",
+  CDOM: "CDOM",
+  ORP: "ORP",
+  nh4: "NH4",
+  HDO: "HDO",
+  HDOpercent: "HDO %Sat",
+  CDOMtemperature: "CDOM TempCorr",
+  TRYPppb: "TRYP",
+};
+
+/**
+ * Proteus channels the web app doesn't show (same set as the frontend's
+ * HIDDEN_FROM_DISPLAY in src/data/constants.ts). They are still stored and
+ * still feed DO (from HDO %Sat) and NH₃-N (from NH4); reports leave them out.
+ */
+export const HIDDEN_PARAMETERS: ReadonlySet<string> = new Set([
+  "pHmV",
+  "ORP",
+  "turbidity",
+  "nh4",
+  "HDO",
+  "HDOpercent",
+  "TRYP",
+  "TRYPppb",
+  "CDOM",
+  "CDOMtemperature",
+]);
+
+/** Display name for a parameter code (falls back to the code itself). */
+export const parameterLabel = (code: string): string =>
+  Object.prototype.hasOwnProperty.call(PARAMETER_LABELS, code)
+    ? PARAMETER_LABELS[code]
+    : code;
+
+/** "<value> <unit>" for a parameter, or just the value when it has no unit. */
+export const withParameterUnit = (code: string, value: unknown): string => {
+  const unit = Object.prototype.hasOwnProperty.call(PARAMETER_UNITS, code)
+    ? PARAMETER_UNITS[code]
+    : "";
+  return unit && unit !== "pH" ? `${value} ${unit}` : `${value}`;
+};
+
+/**
  * Map parameter names to their display units
  */
 export const PARAMETER_UNITS: Record<string, string> = {

@@ -141,8 +141,6 @@ export const exportPDF = async (req: Request, res: Response) => {
     // summary block matches the dashboard's selected units.
     const unitFor = (key: string): string =>
       reportData.parameters.find((p) => p.key === key)?.unit || "";
-    const fixed = (v: number | null | undefined, decimals: number): string =>
-      v === null || v === undefined ? "N/A" : v.toFixed(decimals);
 
     // Format summary for template
     const formattedSummary = {
@@ -153,17 +151,7 @@ export const exportPDF = async (req: Request, res: Response) => {
       avgBod: reportData.summary.avgBod?.toFixed(2) || "N/A",
       avgTss: reportData.summary.avgTss?.toFixed(2) || "N/A",
       avgDepth: reportData.summary.avgDepth?.toFixed(3) || "N/A",
-      // Newer Proteus channels (decimals as on the dashboard). Without these
-      // the template's lines for them rendered empty.
-      avgTurbidity: fixed(reportData.summary.avgTurbidity, 1),
-      avgTRYP: fixed(reportData.summary.avgTRYP, 2),
-      avgCDOM: fixed(reportData.summary.avgCDOM, 2),
-      avgORP: fixed(reportData.summary.avgORP, 1),
-      avgNh4: fixed(reportData.summary.avgNh4, 3),
-      avgHDO: fixed(reportData.summary.avgHDO, 2),
-      avgHDOpercent: fixed(reportData.summary.avgHDOpercent, 1),
-      avgCDOMtemperature: fixed(reportData.summary.avgCDOMtemperature, 2), // CDOM TempCorr, µg/L
-      avgTRYPppb: fixed(reportData.summary.avgTRYPppb, 0),
+      // The hidden Proteus channels (HIDDEN_PARAMETERS) have no summary line.
       maintenanceExcluded: reportData.summary.maintenanceExcluded || 0,
       // Per-parameter Data Counts table rows, in the same order as the
       // report's parameter list.
@@ -194,15 +182,6 @@ export const exportPDF = async (req: Request, res: Response) => {
         bod: unitFor("bod"),
         tss: unitFor("tss"),
         depth: unitFor("depth"),
-        turbidity: unitFor("turbidity"),
-        TRYP: unitFor("TRYP"),
-        CDOM: unitFor("CDOM"),
-        ORP: unitFor("ORP"),
-        nh4: unitFor("nh4"),
-        HDO: unitFor("HDO"),
-        HDOpercent: unitFor("HDOpercent"),
-        CDOMtemperature: unitFor("CDOMtemperature"),
-        TRYPppb: unitFor("TRYPppb"),
       },
       availability: reportData.summary.availability || {}, // Pass availability data
       incompletePeriods: reportData.summary.incompletePeriods || {}, // Pass incomplete periods
@@ -228,11 +207,17 @@ export const exportPDF = async (req: Request, res: Response) => {
     browser = await puppeteer.launch({
       headless: true,
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+      // Chromium's own sandbox can't start under Docker's default seccomp
+      // profile. The risk is limited: the container runs as the unprivileged
+      // "node" user and Chromium only renders our own report template (no
+      // external pages, scripts or images).
       args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
     });
 
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: "networkidle0" });
+    // The template is self-contained (no external scripts, fonts or images),
+    // so the load event means it is fully rendered.
+    await page.setContent(html, { waitUntil: "load" });
 
     const pdfBuffer = await page.pdf({
       format: "A4",

@@ -48,6 +48,10 @@ COPY --from=builder /app/dist ./dist
 COPY prisma ./prisma
 COPY reports ./reports
 COPY docker-entrypoint.sh ./
+# The one-time seed (DEPLOY.md §7) is TypeScript run with ts-node and imports
+# from src/, so it needs the sources and tsconfig.json; the app runs dist/.
+COPY tsconfig.json ./
+COPY src ./src
 
 # Regenerate Prisma client for this runtime's exact OpenSSL version
 RUN npx prisma generate

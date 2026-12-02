@@ -3,7 +3,7 @@ import Pagination from "./Pagination";
 import { formatPollutantValue } from "../../utils/numberFormat";
 import { formatDateTime } from "../../utils/dateFormat";
 import { useUnits } from "../../context/UnitContext";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 
 /** One table row: the bucket time plus one value per parameter key. */
 type DataRow = { t: string } & Record<string, number | string | null>;
@@ -17,12 +17,12 @@ type TableViewProps = {
 };
 
 /**
- * Columns follow PARAMETERS, except WQI, which stays right after TSS (where
- * it has always been in this table). New parameters appear automatically.
+ * Columns follow DISPLAY_PARAMETERS (the dashboard's set), except WQI, which
+ * stays right after TSS (where it has always been in this table).
  */
 const COLUMNS = (() => {
-  const list = PARAMETERS.filter((p) => p.key !== "wqi");
-  const wqi = PARAMETERS.find((p) => p.key === "wqi");
+  const list = DISPLAY_PARAMETERS.filter((p) => p.key !== "wqi");
+  const wqi = DISPLAY_PARAMETERS.find((p) => p.key === "wqi");
   if (wqi) list.splice(list.findIndex((p) => p.key === "tss") + 1, 0, wqi);
   return list;
 })();

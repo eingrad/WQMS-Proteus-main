@@ -14,6 +14,7 @@ import reportRoutes from "./routes/report.routes";
 import calibrationRoutes from "./routes/calibration.routes";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { requestLogger } from "./middleware/requestLogger";
+import { apiLimiter, loginLimiter } from "./middleware/rateLimit";
 import logger from "./config/logger";
 import { purgeExpiredTokens } from "./services/auth.service";
 
@@ -21,6 +22,12 @@ dotenv.config();
 
 const app: Application = express();
 const PORT = process.env.PORT || 5000;
+
+// Behind nginx (production) the visitor's IP is in X-Forwarded-For: trust
+// exactly that many proxy hops (TRUST_PROXY_HOPS=1). Left off in development,
+// where the browser calls the API directly.
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS) || 0;
+if (trustProxyHops > 0) app.set("trust proxy", trustProxyHops);
 
 // CORS - Restrict to allowed origin(s)
 app.use(
@@ -48,6 +55,10 @@ app.get("/health", (req: Request, res: Response) => {
 
 // API routes
 const API_PREFIX = process.env.API_PREFIX || "/api";
+
+// Per-IP limits (see middleware/rateLimit.ts)
+app.use(API_PREFIX, apiLimiter);
+app.use(`${API_PREFIX}/auth/login`, loginLimiter);
 
 // Mount auth routes
 app.use(`${API_PREFIX}/auth`, authRoutes);

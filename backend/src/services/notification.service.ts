@@ -1,5 +1,19 @@
 import prisma from "../config/database";
 import nodemailer from "nodemailer";
+import {
+  parameterLabel,
+  withParameterUnit,
+} from "./telemetry/queries/parameter-mapping";
+
+/**
+ * Public address of the dashboard, for the link in alert messages: APP_URL,
+ * else CORS_ORIGIN (production sets both to https://<DOMAIN>). Returns "" when
+ * neither is a single http(s) URL, and the link line is then left out.
+ */
+function dashboardUrl(): string {
+  const url = (process.env.APP_URL || process.env.CORS_ORIGIN || "").trim();
+  return /^https?:\/\/[^\s,]+$/.test(url) ? url.replace(/\/+$/, "") : "";
+}
 
 interface TelegramApiResponse {
   ok: boolean;
@@ -76,10 +90,8 @@ export const sendEmailNotification = async (
       pool: false, // Don't use connection pooling
       maxConnections: 1,
       maxMessages: 1,
-      // Ignore TLS errors during connection cleanup
-      tls: {
-        rejectUnauthorized: false,
-      },
+      // The SMTP server's TLS certificate is verified (Node's default), so
+      // the SMTP login can't be captured by an impostor server.
     } as any); // Type assertion to bypass TypeScript strict checking
 
     // Catch asynchronous SSL errors that happen during connection cleanup
@@ -213,10 +225,13 @@ export const sendMultiChannelNotification = async (alertHistory: any) => {
   // Create two versions of title:
   // 1. With emoji (for Telegram only)
   // 2. Without emoji (for email and in-app)
-  const titleWithEmoji = `${emoji} ${thresholdType.toUpperCase()} Alert: ${parameter.toUpperCase()}`;
-  const titleWithoutEmoji = `${thresholdType.toUpperCase()} Alert: ${parameter.toUpperCase()}`;
+  // Display names and units (e.g. "CDOM TempCorr", "135.29 µg/L") rather
+  // than raw codes like CDOMTEMPERATURE, which reads as a temperature.
+  const label = parameterLabel(parameter);
+  const titleWithEmoji = `${emoji} ${thresholdType.toUpperCase()} Alert: ${label}`;
+  const titleWithoutEmoji = `${thresholdType.toUpperCase()} Alert: ${label}`;
 
-  const message = `Device: ${device.name} (${device.location})\nParameter: ${parameter.toUpperCase()}\nValue: ${actualValue}\nThreshold: ${thresholdValue}\nTime: ${timestamp}`;
+  const message = `Device: ${device.name} (${device.location})\nParameter: ${label}\nValue: ${withParameterUnit(parameter, actualValue)}\nThreshold: ${withParameterUnit(parameter, thresholdValue)}\nTime: ${timestamp}`;
 
   const results = {
     inApp: 0,
@@ -456,19 +471,22 @@ function formatEmailHtml(
         <div class="container">
           <div class="header">
             <h2>${alertHistory.thresholdType.toUpperCase()} Alert</h2>
-            <p>${alertHistory.parameter.toUpperCase()} Threshold Exceeded</p>
+            <p>${parameterLabel(alertHistory.parameter)} Threshold Exceeded</p>
           </div>
           <div class="content">
             <div class="detail">
               <strong>Device:</strong> ${device.name}<br>
               <strong>Location:</strong> ${device.location}<br>
-              <strong>Parameter:</strong> ${alertHistory.parameter.toUpperCase()}<br>
-              <strong>Current Value:</strong> ${alertHistory.actualValue}<br>
-              <strong>Threshold:</strong> ${alertHistory.thresholdValue}<br>
+              <strong>Parameter:</strong> ${parameterLabel(alertHistory.parameter)}<br>
+              <strong>Current Value:</strong> ${withParameterUnit(alertHistory.parameter, alertHistory.actualValue)}<br>
+              <strong>Threshold:</strong> ${withParameterUnit(alertHistory.parameter, alertHistory.thresholdValue)}<br>
               <strong>Time:</strong> ${new Date(alertHistory.observedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </div>
-            <p>Please review this alert in the monitoring dashboard.
-            <br>Login Here: Link will be add later.</p>
+            <p>Please review this alert in the monitoring dashboard.${
+              dashboardUrl()
+                ? `<br>Log in here: <a href="${dashboardUrl()}">${dashboardUrl()}</a>`
+                : ""
+            }</p>
           </div>
           <div class="footer">
             <p>AquaMind Water Quality Monitoring System - Automated Alert Notification</p>
@@ -500,13 +518,14 @@ ${emoji} *${alertHistory.thresholdType.toUpperCase()} ALERT*
 
 *Device:* ${device.name}
 *Location:* ${device.location}
-*Parameter:* ${alertHistory.parameter.toUpperCase()}
-*Current Value:* ${alertHistory.actualValue}
-*Threshold:* ${alertHistory.thresholdValue}
+*Parameter:* ${parameterLabel(alertHistory.parameter)}
+*Current Value:* ${withParameterUnit(alertHistory.parameter, alertHistory.actualValue)}
+*Threshold:* ${withParameterUnit(alertHistory.parameter, alertHistory.thresholdValue)}
 *Time:* ${new Date(alertHistory.observedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
 
-Please check the dashboard for details. 
-Login here: Link will be add later
+Please check the dashboard for details.${
+    dashboardUrl() ? `\nLog in here: ${dashboardUrl()}` : ""
+  }
   `.trim();
 }
 

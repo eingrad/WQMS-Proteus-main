@@ -21,12 +21,19 @@ const colors = {
 
 winston.addColors(colors);
 
-// Determine log level based on environment
+// Log level: LOG_LEVEL when it names a level above, else debug in development
+// and info elsewhere (info carries startup and MQTT connection messages).
 const level = () => {
+  const requested = process.env.LOG_LEVEL?.trim().toLowerCase();
+  if (requested && Object.prototype.hasOwnProperty.call(levels, requested)) {
+    return requested;
+  }
   const env = process.env.NODE_ENV || "development";
-  const isDevelopment = env === "development";
-  return isDevelopment ? "debug" : "warn";
+  return env === "development" ? "debug" : "info";
 };
+
+// Rotate the log files at 10 MB, keeping 5 of each (~100 MB at most).
+const rotation = { maxsize: 10 * 1024 * 1024, maxFiles: 5, tailable: true };
 
 // Define log format
 const format = winston.format.combine(
@@ -59,11 +66,13 @@ const transports = [
     filename: path.join("logs", "error.log"),
     level: "error",
     format,
+    ...rotation,
   }),
   // Combined log file
   new winston.transports.File({
     filename: path.join("logs", "combined.log"),
     format,
+    ...rotation,
   }),
 ];
 

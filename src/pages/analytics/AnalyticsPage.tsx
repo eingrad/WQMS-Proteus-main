@@ -9,7 +9,7 @@ import EmptyState from "../../components/common/EmptyState";
 import { getDevices } from "../../services/device.service";
 import { getTimeSeriesData } from "../../services/telemetry.service";
 import { malaysiaDayStart, malaysiaDayEnd } from "../../utils/dateFormat";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { useUnits } from "../../context/UnitContext";
 
 const TIME_AVERAGES = [
@@ -57,7 +57,7 @@ export default function AnalyticsPage() {
 
   const chartTitle = useMemo(() => {
     if (selectedParams.length === 1) {
-      const meta = PARAMETERS.find((p) => p.key === selectedParams[0]);
+      const meta = DISPLAY_PARAMETERS.find((p) => p.key === selectedParams[0]);
       return meta ? `${meta.label} (${getUnit(meta.key)})` : selectedParams[0];
     }
     return `${selectedParams.length} Parameters Selected`;
@@ -79,7 +79,7 @@ export default function AnalyticsPage() {
   }, []);
 
   const selectAllParams = useCallback(
-    () => setSelectedParams(PARAMETERS.map((p) => p.key)),
+    () => setSelectedParams(DISPLAY_PARAMETERS.map((p) => p.key)),
     [],
   );
   const deselectAllParams = useCallback(() => setSelectedParams(["ph"]), []);

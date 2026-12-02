@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PARAMETERS } from "../../data/constants";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { formatPollutantValue } from "../../utils/numberFormat";
 import { useUnits } from "../../context/UnitContext";
 import {
@@ -182,7 +182,7 @@ export default function RealTimeParameters({
       `}</style>
       <div className="h-full overflow-y-auto pr-2 custom-scrollbar">
         <div className="space-y-3">
-          {PARAMETERS.filter((param) => param.key !== "wqi").map((param) => {
+          {DISPLAY_PARAMETERS.filter((param) => param.key !== "wqi").map((param) => {
             const entry = liveData[param.key];
             const rawValue = entry?.value ?? 0;
             const at = entry?.at;

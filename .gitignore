@@ -16,6 +16,8 @@ dist-ssr
 .env.prod
 # MQTT broker password file (generated on the server)
 mqtt/passwd
+# Database backups (contain all data, incl. password hashes)
+backups/
 
 # Editor directories and files
 .vscode/*

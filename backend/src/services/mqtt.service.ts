@@ -44,6 +44,29 @@ const MQTT_PASSWORD = process.env.MQTT_PASSWORD || "";
 const SENSOR_DATA_TOPIC = process.env.MQTT_TOPIC || "eetsb/+/+/telemetry";
 
 /**
+ * Persistent session: with a fixed client ID and cleanStart off, the broker
+ * keeps this subscription while the backend is down (restart, redeploy,
+ * outage) and delivers the queued readings when it reconnects; duplicates
+ * are skipped by observed time (see handleSensorMessage). The ID must be
+ * unique per backend on the broker: a second client with the same ID takes
+ * the session over. MQTT 5 is used because EMQX Cloud Serverless fixes
+ * MQTT 3 sessions at 2 hours, while MQTT 5 clients set their own expiry. Its
+ * queue holds at most 1000 messages (about 16 hours at one reading a minute);
+ * beyond that the oldest are dropped.
+ *
+ * Only when MQTT_CLIENT_ID is set (production sets it). Otherwise each
+ * process gets its own ID and a clean session, so several local backends
+ * don't keep taking the same session from each other.
+ */
+const CONFIGURED_CLIENT_ID = process.env.MQTT_CLIENT_ID?.trim();
+const PERSISTENT_SESSION = Boolean(CONFIGURED_CLIENT_ID);
+const MQTT_CLIENT_ID =
+  CONFIGURED_CLIENT_ID || `aquamind-backend-${hostname()}-${process.pid}`;
+const SESSION_EXPIRY_SECONDS = PERSISTENT_SESSION
+  ? (Number(process.env.MQTT_SESSION_EXPIRY_HOURS) || 24 * 7) * 3600
+  : 0;
+
+/**
  * Channel ID → internal parameter name mapping
  *
  * These IDs are assigned by the water quality sensor/data logger.
@@ -156,11 +179,11 @@ export const startMqttSubscriber = (): void => {
       password: MQTT_PASSWORD || undefined,
       reconnectPeriod: 5000, // Retry every 5 seconds if disconnected
       connectTimeout: 10000, // 10 second connection timeout
-      clean: true, // Don't persist session on broker
-      // Unique per instance: in Docker the pid is usually 1, so the container
-      // hostname keeps two backends on the same cloud broker (e.g. during a
-      // redeploy) from taking over each other's session.
-      clientId: `aquamind-backend-${hostname()}-${process.pid}`,
+      // MQTT 5; persistent session when MQTT_CLIENT_ID is set (see above)
+      protocolVersion: 5,
+      clean: !PERSISTENT_SESSION,
+      properties: { sessionExpiryInterval: SESSION_EXPIRY_SECONDS },
+      clientId: MQTT_CLIENT_ID,
       // TLS (mqtts://): verify the broker's certificate. SNI is sent
       // automatically from the hostname, which EMQX Cloud requires.
       rejectUnauthorized: true
@@ -168,8 +191,14 @@ export const startMqttSubscriber = (): void => {
 
     // ── Connection Events ───────────────────────────────────────────────
 
-    client.on("connect", () => {
-      logger.info("✅ MQTT connected to broker");
+    client.on("connect", (connack) => {
+      logger.info(
+        `✅ MQTT connected to broker as ${MQTT_CLIENT_ID} (${
+          connack.sessionPresent
+            ? "resumed session: queued readings follow"
+            : "new session"
+        })`,
+      );
 
       // Subscribe to sensor data topic
       client!.subscribe(SENSOR_DATA_TOPIC, { qos: 1 }, (err) => {
@@ -329,7 +358,7 @@ interface NormalizedMessage {
  * Accepts the Raspberry Pi telemetry format and the legacy channelId format.
  * Returns null (after logging why) for anything that can't be used.
  */
-const normalizeMessage = (
+export const normalizeMessage = (
   topic: string,
   message: unknown,
 ): NormalizedMessage | null => {

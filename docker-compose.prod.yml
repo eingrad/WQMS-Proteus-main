@@ -74,7 +74,22 @@ services:
       # Seawater site: salinity (‰) for the NH₃-N calculation from ammonium-N
       SITE_SALINITY_PPT: ${SITE_SALINITY_PPT:-35}
       CORS_ORIGIN: https://${DOMAIN}
+      # Dashboard address used in the "Log in here" link of alert emails/Telegram
+      APP_URL: https://${DOMAIN}
       LOG_LEVEL: info
+      # nginx (one proxy hop) passes the visitor's IP; used by the rate limits
+      TRUST_PROXY_HOPS: 1
+      # First admin + monitoring station, read only by prisma/seed.ts
+      # (DEPLOY.md §7). The seed refuses to run while any is empty.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-}
+      SEED_DEVICE_CODE: ${SEED_DEVICE_CODE:-}
+      SEED_DEVICE_MQTT_ID: ${SEED_DEVICE_MQTT_ID:-}
+      SEED_DEVICE_NAME: ${SEED_DEVICE_NAME:-}
+      SEED_DEVICE_LOCATION: ${SEED_DEVICE_LOCATION:-}
+      SEED_DEVICE_LATITUDE: ${SEED_DEVICE_LATITUDE:-}
+      SEED_DEVICE_LONGITUDE: ${SEED_DEVICE_LONGITUDE:-}
       # EMQX Cloud — all four are required (set in .env.prod; see DEPLOY.md §5).
       # Compose refuses to start if any is missing, so a wrong/empty topic can't
       # silently leave the backend listening to nothing.
@@ -82,18 +97,29 @@ services:
       MQTT_USERNAME: ${MQTT_USERNAME:?set MQTT_USERNAME in .env.prod (the backend's EMQX login)}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env.prod}
       MQTT_TOPIC: ${MQTT_TOPIC:?set MQTT_TOPIC in .env.prod (eetsb/+/+/telemetry)}
+      # Fixed client ID = persistent session: EMQX queues readings while the
+      # backend is down. Must not be used by any other client on the broker.
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-proteus-backend-prod}
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-notifications@proteus.local}
+      # Telegram alerts (optional): the bot token from @BotFather
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
     volumes:
       - prod_uploads:/app/uploads
       - prod_reports:/app/reports/generated
     networks: [proteus-net]
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s   # migrations run before the server starts
 
   # ── Frontend (static React build served by Nginx) ───────────
   # Nginx serves the SPA and reverse-proxies /api + /health to the backend,
@@ -110,6 +136,11 @@ services:
     depends_on: [backend]
     networks: [proteus-net]
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # ── Cloudflare Tunnel ───────────────────────────────────────
   # Outbound-only connection to Cloudflare. Configure ONE public hostname in
@@ -120,7 +151,35 @@ services:
     image: cloudflare/cloudflared:latest
     container_name: proteus-prod-cloudflared
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
-    depends_on: [frontend]
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks: [proteus-net]
+    restart: unless-stopped
+
+  # ── Scheduled database backups ──────────────────────────────
+  # pg_dump every BACKUP_INTERVAL_HOURS (default 24, first one at start) to
+  # ./backups on the server, keeping BACKUP_KEEP_DAYS (default 14). Same image
+  # as the database, so pg_dump matches the server version. Copy the files
+  # off the server regularly: see DEPLOY.md, Backups.
+  backup:
+    image: timescale/timescaledb:latest-pg15
+    container_name: proteus-prod-backup
+    entrypoint: ["/bin/sh", "/scripts/db-backup.sh"]
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGHOST: database
+      PGUSER: proteus
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: proteus_db
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: MYT-8   # file names in Malaysian time (POSIX form, needs no tzdata)
+    volumes:
+      - ./scripts/db-backup.sh:/scripts/db-backup.sh:ro
+      - ./backups:/backups
     networks: [proteus-net]
     restart: unless-stopped
 

@@ -72,8 +72,9 @@ export default function ReportTable({ refreshKey = 0 }: ReportTableProps = {}) {
         responseType: "blob",
       });
 
+      const header = response.headers["content-type"];
       const contentType =
-        response.headers["content-type"] || "application/octet-stream";
+        (typeof header === "string" && header) || "application/octet-stream";
       const blob = new Blob([response.data], { type: contentType });
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -104,8 +105,9 @@ export default function ReportTable({ refreshKey = 0 }: ReportTableProps = {}) {
       });
 
       // Determine MIME type from response or file format
+      const header = response.headers["content-type"];
       const contentType =
-        response.headers["content-type"] ||
+        (typeof header === "string" && header) ||
         (report?.fileFormat === "PDF"
           ? "application/pdf"
           : report?.fileFormat === "CSV"

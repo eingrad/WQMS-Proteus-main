@@ -75,6 +75,12 @@ nano .env.prod
 Fill in: `DOMAIN`, `CLOUDFLARE_TUNNEL_TOKEN`, `DB_PASSWORD`, `JWT_SECRET`,
 `JWT_REFRESH_SECRET`, `INTERNAL_API_SECRET`, and the four `MQTT_*` values from
 step 5. The stack refuses to start while any `MQTT_*` value is empty.
+
+Also fill in the `SEED_*` values: the first admin's email and password, and
+the monitoring station's code, name, location and coordinates. They are used
+once, by the seed in step 7, which refuses to run while any is empty. The
+password must have 8+ characters with an upper-case letter, a lower-case
+letter, a number and a special character.
 ```bash
 openssl rand -hex 48   # JWT_SECRET (run again for JWT_REFRESH_SECRET)
 openssl rand -hex 32   # INTERNAL_API_SECRET
@@ -123,16 +129,23 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
 First run builds images and runs DB migrations automatically. Check:
 ```bash
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f backend cloudflared
+docker compose --env-file .env.prod -f docker-compose.prod.yml ps
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f backend cloudflared
 ```
 In `cloudflared` logs look for `Registered tunnel connection`; in `backend`,
 `✅ MQTT connected to broker` followed by `📥 MQTT subscribed to: eetsb/+/+/telemetry`.
 
-## 7. Seed the first admin user (one time)
+## 7. Seed the first admin user and the station (one time)
 ```bash
-docker compose -f docker-compose.prod.yml exec backend npx ts-node prisma/seed.ts
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend npx ts-node prisma/seed.ts
 ```
+It creates the user roles, the station from the `SEED_DEVICE_*` values and the
+admin from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`. Running it again updates
+the station but never changes an existing admin's password.
+
+Once you have logged in, you can delete the `SEED_ADMIN_PASSWORD` line from
+`.env.prod` and run the `up -d` command from step 6 again, so the password
+no longer sits in the server's config.
 
 Visit **https://wqmscloud.com** — done.
 
@@ -194,18 +207,52 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
 
 ## Backups
+The `backup` service dumps the database when the stack starts and then every
+24 hours, into `./backups/proteus_db_<date>_<time>.sql.gz` next to this file,
+and deletes backups older than 14 days. Change these with
+`BACKUP_INTERVAL_HOURS` and `BACKUP_KEEP_DAYS` in `.env.prod`. Check it:
 ```bash
-docker compose -f docker-compose.prod.yml exec database \
-  pg_dump -U proteus proteus_db | gzip > backup_$(date +%F).sql.gz
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs backup
+ls -lh backups/
+```
+`pg_dump` warns about "circular foreign-key constraints" on TimescaleDB's own
+tables; that is expected and harmless.
+
+**Copy the backups off this machine** regularly (another PC, a NAS, cloud
+storage). A backup on the same disk doesn't survive a disk failure. The files
+contain all data, including password hashes: keep them private.
+
+A backup right now, e.g. before an upgrade:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  pg_dump -U proteus proteus_db | gzip > backups/manual_$(date +%F_%H%M).sql.gz
+```
+
+**Restore** (replaces the current database; stop the backend first):
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml stop backend
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d postgres -c "DROP DATABASE proteus_db;" -c "CREATE DATABASE proteus_db;"
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d proteus_db -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();"
+gunzip -c backups/<file>.sql.gz | docker compose --env-file .env.prod -f docker-compose.prod.yml \
+  exec -T database psql -U proteus -d proteus_db -q
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d proteus_db -c "SELECT timescaledb_post_restore();"
+docker compose --env-file .env.prod -f docker-compose.prod.yml start backend
 ```
 
 ## Notes
 - **Building needs ~2 GB RAM** (the frontend bundle is large). Add swap on a small box.
 - **The office machine must stay powered on with internet** for the site and
   data ingestion. `restart: unless-stopped` brings the stack back after reboots.
-  While the backend is down, EMQX does not keep the Pi's messages for it (the
-  backend connects with a clean session), so readings sent during the outage
-  are not stored.
+  While the backend is down, EMQX keeps the Pi's readings for it (persistent
+  session, client ID `MQTT_CLIENT_ID`) and delivers them when it reconnects;
+  the log then says `resumed session`. EMQX Cloud Serverless queues at most
+  1000 messages per session (fixed), about 16 hours at one reading a minute;
+  in a longer outage the oldest readings are dropped.
+  Have the Pi publish with **QoS 1** so EMQX acknowledges every reading. Don't
+  reuse `MQTT_CLIENT_ID` for any other client: it would take the session over.
 - **If a client can't connect to EMQX Cloud:**
   - *Not authorized* → check the login/password and the Authorization rules.
   - *TLS / handshake error* → connect by **hostname**, not IP (EMQX Cloud needs
