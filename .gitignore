@@ -18,6 +18,9 @@ dist-ssr
 mqtt/passwd
 # Database backups (contain all data, incl. password hashes)
 backups/
+# Generated reports and uploaded files (runtime data, not source)
+backend/reports/generated/
+backend/uploads/
 
 # Editor directories and files
 .vscode/*
