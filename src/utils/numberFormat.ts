@@ -28,10 +28,13 @@ const PARAMETER_DECIMALS: Record<string, number> = {
   ph:          2, // pH units
   do:          2, // mg/L
   nh3n:        3, // mg/L (small values need more precision)
-  cod:         1, // mg/L
-  bod:         1, // mg/L
-  tss:         1, // mg/L
-  temperature: 1, // °C
+  // COD, BOD, TSS and temperature to 2 decimals, as recorded by the station
+  // (the replayed Proteus file, prisma/demo-data/), so displayed values tally
+  // with the readings exactly.
+  cod:         2, // mg/L
+  bod:         2, // mg/L
+  tss:         2, // mg/L
+  temperature: 2, // °C
   depth:       2, // m
   pressure:    1, // kPa
   pHmV:        1, // mV
