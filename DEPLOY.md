@@ -201,6 +201,17 @@ How the backend reads it (`PI_FIELD_MAP` in
 
 ---
 
+## Adding users
+The app has no sign-up page. Add each login on the server:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/create-user.ts --email ali@example.com --name "Ali Ahmad"
+```
+It prints a generated password once; give it to the person. Without `--role`
+the account is a normal **user**, who sees only the Overview and Dashboard
+pages. Add `--role technician`, `--role qa_qc` or `--role admin` for staff
+accounts, which see the other pages as well.
+
 ## Updating after a code change
 ```bash
 git pull

@@ -5,9 +5,9 @@
  * "now", with natural daily cycles kept inside Malaysia NWQS Class II ranges so
  * the dashboards/charts look healthy and alive.
  *
- * Fills every sensor channel except TSS, which the Proteus probe doesn't
- * measure (so, as with live data, the WQI is unavailable): the core
- * parameters, plus the 10 added in
+ * Fills every sensor channel, TSS included, so the demo shows the WQI. (The
+ * Proteus probe has no TSS sensor, so live data may have no TSS and then no
+ * WQI.) The core parameters, plus the 10 added in
  * migration 20261105 (pH mV, turbidity, TRYP TempCorr, CDOM, ORP, NH₄⁺, HDO,
  * HDO %, CDOM TempCorr, TRYP ppb). The newer channels are derived from the core
  * readings of the same minute, the way the real sensors relate, so they move
@@ -105,8 +105,8 @@ function makeReading(deviceId: string, observedAt: Date) {
     nh3nValue: nh3n,
     codValue: cod,
     bodValue: bod,
-    // No tssValue: the Proteus probe doesn't measure TSS, so live data has
-    // none and the WQI is unavailable. `tss` above only drives turbidity.
+    // Demo-only: the Proteus probe has no TSS sensor (see the note at the top).
+    tssValue: tss,
     // Pressure near sea level (Class II 95–106 kPa)
     pressureValue: round(101.3 + 0.4 * w + rnd(-0.15, 0.15), 2),
     // Water depth with slow drift
