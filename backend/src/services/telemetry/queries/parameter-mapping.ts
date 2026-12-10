@@ -66,11 +66,13 @@ export const PARAMETER_LABELS: Record<string, string> = {
 };
 
 /**
- * Proteus channels the web app doesn't show (same set as the frontend's
- * HIDDEN_FROM_DISPLAY in src/data/constants.ts). They are still stored and
- * still feed DO (from HDO %Sat) and NH₃-N (from NH4); reports leave them out.
+ * Parameters the web app doesn't show: depth, and the Proteus channels after
+ * it (same set as the frontend's HIDDEN_FROM_DISPLAY in src/data/constants.ts).
+ * They are still stored, and the channels still feed DO (from HDO %Sat) and
+ * NH₃-N (from NH4); reports leave them out.
  */
 export const HIDDEN_PARAMETERS: ReadonlySet<string> = new Set([
+  "depth",
   "pHmV",
   "ORP",
   "turbidity",

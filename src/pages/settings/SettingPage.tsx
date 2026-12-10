@@ -7,6 +7,7 @@ import { notificationPreferencesService } from "../../services/notificationPrefe
 import type { NotificationPreferences } from "../../services/notificationPreferences.service";
 import { useUnits } from "../../context/UnitContext";
 import { UNIT_OPTIONS } from "../../utils/unitConversion";
+import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { ChevronDown,
   Ruler,
   BellRing,
@@ -14,11 +15,12 @@ import { ChevronDown,
   Save,
   Send, } from "lucide-react";
 
-// Parameters that have configurable units (water quality params with >1 unit option)
+// Parameters that have configurable units (water quality params with >1 unit
+// option), leaving out any the app hides (see DISPLAY_PARAMETERS)
 const UNIT_SETTINGS = [
   { key: "temperature", label: "Temperature" },
   { key: "depth",       label: "Water Depth" },
-];
+].filter((p) => DISPLAY_PARAMETERS.some((d) => d.key === p.key));
 
 export default function SettingsPage() {
   const { units, setUnit, resetUnits } = useUnits();

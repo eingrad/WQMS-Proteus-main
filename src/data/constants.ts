@@ -40,11 +40,13 @@ export const PARAMETERS: Parameter[] = [
 ];
 
 /**
- * Proteus channels hidden throughout the web app. Their readings are still
- * stored and still feed DO (from HDO %Sat) and NH₃-N (from NH4). Reports
- * leave out the same set (backend: parameter-mapping.ts, HIDDEN_PARAMETERS).
+ * Parameters hidden throughout the web app: depth, and the Proteus channels
+ * after it. Their readings are still stored; the channels still feed DO (from
+ * HDO %Sat) and NH₃-N (from NH4). Reports leave out the same set (backend:
+ * parameter-mapping.ts, HIDDEN_PARAMETERS).
  */
 const HIDDEN_FROM_DISPLAY = new Set([
+  "depth",
   "pHmV",
   "ORP",
   "turbidity",
