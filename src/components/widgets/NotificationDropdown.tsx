@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { X, Bell, BellOff, CheckCheck  } from "lucide-react";
 import * as notificationService from "../../services/notification.service";
 import NotificationItem from "./NotificationItem";
+import { canAccess } from "../../utils/roles";
 
 interface NotificationDropdownProps {
   isOpen: boolean;
@@ -71,17 +72,18 @@ export default function NotificationDropdown({
       console.error("Failed to mark notification as read:", error);
     }
 
-    // Navigate based on notification type
-    if (notification.type === "approval_request") {
-      // Admin received approval request → go to Data Approval page
-      navigate("/data-approval");
-    } else if (notification.type === "approval_decision") {
-      // QC user received approval decision → go to Data Validation page
-      navigate("/data-validation");
-    } else if (notification.alertHistoryId) {
-      // Alert notification → go to Alert History page
-      navigate("/alert-history");
-    }
+    // Open the page the notification is about, if the user's role may open it
+    // (a plain user only has Overview and Dashboard, so the click just marks
+    // the notification as read).
+    const target =
+      notification.type === "approval_request"
+        ? "/data-approval" // admin received an approval request
+        : notification.type === "approval_decision"
+          ? "/data-validation" // QC user received an approval decision
+          : notification.alertHistoryId
+            ? "/alert-history" // alert notification
+            : undefined;
+    if (target && canAccess(target)) navigate(target);
 
     onClose();
   };
@@ -341,9 +343,10 @@ return (
                         ? "medium"
                         : ("low" as any),
 
-                  actionUrl: notification.alertHistoryId
-                    ? "/alert-history"
-                    : undefined,
+                  actionUrl:
+                    notification.alertHistoryId && canAccess("/alert-history")
+                      ? "/alert-history"
+                      : undefined,
                 }}
                 onClick={handleNotificationClick}
                 isLast={

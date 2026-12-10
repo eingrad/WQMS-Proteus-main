@@ -1,0 +1,82 @@
+import { getStorageItem, STORAGE_KEYS } from "./storage";
+
+/** Known role IDs, as created by backend/prisma/seed.ts. */
+export type UserRole = "admin" | "qa_qc" | "technician" | "user";
+
+export const ALL_ROLES: UserRole[] = ["admin", "qa_qc", "technician", "user"];
+
+/**
+ * Every role except the plain "user". A user (the normal, view-only account)
+ * gets only the Overview and Dashboard pages. The backend refuses the same
+ * role for reports and alert history (STAFF_ROLES in middleware/auth.ts).
+ */
+export const STAFF_ROLES: UserRole[] = ["admin", "qa_qc", "technician"];
+
+/**
+ * Who may open each page. A page that isn't listed here (such as a new one)
+ * is for STAFF_ROLES only, so a plain user never sees it by accident.
+ */
+const PAGE_ROLES: Record<string, UserRole[]> = {
+  "/overview": ALL_ROLES,
+  "/dashboard": ALL_ROLES,
+  "/data-approval": ["admin", "qa_qc"],
+  "/maintenance": ["admin", "technician"],
+  "/calibration": ["admin", "technician"],
+};
+
+/** Map display names (roleName) to roleId for resilient matching */
+const ROLE_NAME_MAP: Record<string, UserRole> = {
+  administrator: "admin",
+  admin: "admin",
+  "qa/qc": "qa_qc",
+  qa_qc: "qa_qc",
+  technician: "technician",
+  user: "user",
+};
+
+/** The role fields of the user object saved at login. */
+interface StoredUser {
+  role?: string;
+  roleName?: string;
+  userRole?: { roleId?: string; role?: { roleName?: string } };
+}
+
+/**
+ * The signed-in user's role, read from storage. Checks roleId first, then the
+ * role's display name. Falls back to "user", the most restricted role.
+ */
+export function getUserRole(): UserRole {
+  try {
+    const parsed = getStorageItem<StoredUser>(STORAGE_KEYS.USER);
+    if (!parsed) return "user";
+
+    const roleId = parsed.role || parsed.userRole?.roleId;
+    if (roleId && ALL_ROLES.includes(roleId as UserRole)) return roleId as UserRole;
+
+    const roleName = parsed.roleName || parsed.userRole?.role?.roleName;
+    if (roleName) {
+      const mapped = ROLE_NAME_MAP[roleName.toLowerCase()];
+      if (mapped) return mapped;
+    }
+
+    // roleId may itself be a display name
+    if (roleId) {
+      const mapped = ROLE_NAME_MAP[roleId.toLowerCase()];
+      if (mapped) return mapped;
+    }
+
+    if (roleId || roleName) {
+      console.warn(
+        `[roles] Unrecognized role: roleId="${roleId}", roleName="${roleName}". Falling back to "user".`,
+      );
+    }
+    return "user";
+  } catch {
+    return "user";
+  }
+}
+
+/** Whether `role` (default: the signed-in user's) may open the page at `path`. */
+export function canAccess(path: string, role: UserRole = getUserRole()): boolean {
+  return (PAGE_ROLES[path] ?? STAFF_ROLES).includes(role);
+}

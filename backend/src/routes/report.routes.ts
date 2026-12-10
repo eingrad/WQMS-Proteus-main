@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../middleware/auth";
+import { authenticate, authorize, STAFF_ROLES } from "../middleware/auth";
 import {
   generateReport,
   exportPDF,
@@ -12,8 +12,9 @@ import {
 
 const router = Router();
 
-// All routes require authentication
-router.use(authenticate);
+// All routes require a signed-in user with a staff role: a plain "user" has
+// no Reports page.
+router.use(authenticate, authorize(STAFF_ROLES));
 
 // Generate report data
 router.post("/generate", generateReport);

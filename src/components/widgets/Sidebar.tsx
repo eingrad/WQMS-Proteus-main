@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useState, useMemo } from "react";
-import { getStorageItem, STORAGE_KEYS } from "../../utils/storage";
+import { canAccess } from "../../utils/roles";
 import proteusLogo from "../../assets/proteus-logo-transparent.png";
 import {
   CircleGauge,
@@ -15,68 +15,13 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 
-/** All known role IDs — matches backend seed.ts */
-type UserRole = "admin" | "qa_qc" | "technician" | "user";
-
-const ALL_ROLES: UserRole[] = ["admin", "qa_qc", "technician", "user"];
-
-/** Map display names (roleName) to roleId for resilient matching */
-const ROLE_NAME_MAP: Record<string, UserRole> = {
-  administrator: "admin",
-  admin: "admin",
-  "qa/qc": "qa_qc",
-  qa_qc: "qa_qc",
-  technician: "technician",
-  user: "user",
-};
-
 interface MenuItem {
   label: string;
   href: string;
   icon: JSX.Element;
-  /** Which roles may see this item. Omit (or use ALL_ROLES) for universal access. */
-  allowedRoles: UserRole[];
   /** Optional section divider rendered before this item */
   sectionTitle?: string;
 }
-
-/**
- * Read the current user's role from localStorage.
- * Checks roleId first, then falls back to matching roleName.
- * Falls back to "user" (most restrictive) if unavailable.
- */
-const getUserRole = (): UserRole => {
-  try {
-    const parsed = getStorageItem<Record<string, any>>(STORAGE_KEYS.USER);
-    if (!parsed) return "user";
-
-    // Try direct roleId match first
-    const roleId = parsed?.role || parsed?.userRole?.roleId;
-    if (roleId && ALL_ROLES.includes(roleId)) return roleId as UserRole;
-
-    // Fallback: match by roleName (handles cases where roleId differs from expected values)
-    const roleName = parsed?.roleName || parsed?.userRole?.role?.roleName;
-    if (roleName) {
-      const mapped = ROLE_NAME_MAP[roleName.toLowerCase()];
-      if (mapped) return mapped;
-    }
-
-    // Also try matching roleId through the name map (e.g. if roleId is a display name)
-    if (roleId) {
-      const mapped = ROLE_NAME_MAP[roleId.toLowerCase()];
-      if (mapped) return mapped;
-    }
-
-    if (roleId || roleName) {
-      console.warn(
-        `[Sidebar] Unrecognized role: roleId="${roleId}", roleName="${roleName}". Falling back to "user".`,
-      );
-    }
-    return "user";
-  } catch {
-    return "user";
-  }
-};
 
 export default function Sidebar({
   active = "Dashboard",
@@ -91,13 +36,10 @@ export default function Sidebar({
   const isOpen = isOpenProp !== undefined ? isOpenProp : internalOpen;
   const setIsOpen = onToggle || setInternalOpen;
 
-  const userRole = getUserRole();
-
   /**
-   * Menu items with role-based visibility:
-   *  - admin & qa_qc  → all items
-   *  - technician      → all except Data Approval
-   *  - user            → all except Analytics, Data Validation, Data Approval
+   * Menu items. Each shows only to roles that may open its page (see
+   * utils/roles.ts): a plain user sees just Overview and Dashboard, and Help
+   * (no page of its own) shows to the same roles as Settings.
    */
   const menuItems: MenuItem[] = useMemo(
     () => [
@@ -106,67 +48,56 @@ export default function Sidebar({
         label: "Overview",
         href: "/overview",
         icon: <MapPin className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       {
         label: "Dashboard",
         href: "/dashboard",
         icon: <CircleGauge className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       {
         label: "Analytics",
         href: "/analytics",
         icon: <BarChart3 className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       {
         label: "Report",
         href: "/reports",
         icon: <ClipboardList className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       /*{
         label: "Data Validation",
         href: "/data-validation",
         icon: <Flag className="w-5 h-5" />,
-        allowedRoles: ["admin", "qa_qc", "technician"],
       },
       {
         label: "Data Approval",
         href: "/data-approval",
         icon: <CheckCircle className="w-5 h-5" />,
-        allowedRoles: ["admin", "qa_qc"],
       },*/
       {
         label: "Alert Thresholds",
         href: "/alert-thresholds",
         icon: <Bell className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       {
         label: "Alert History",
         href: "/alert-history",
         icon: <History className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       /*{
         label: "Knowledge Center",
         href: "/parameters",
         icon: <BookOpen className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
       {
         label: "Maintenance",
         href: "/maintenance",
         icon: <Wrench className="w-5 h-5" />,
-        allowedRoles: ["admin", "technician"],
       },*/
       {
         label: "Calibration",
         href: "/calibration",
         icon: <SlidersHorizontal className="w-5 h-5" />,
-        allowedRoles: ["admin", "technician"],
       },
 
       // ── SYSTEM ──
@@ -174,14 +105,12 @@ export default function Sidebar({
         label: "Settings",
         href: "/settings",
         icon: <Settings className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
         sectionTitle: "SYSTEM",
       },
       {
         label: "Help",
         href: "#",
         icon: <MessageCircleQuestionMark className="w-5 h-5" />,
-        allowedRoles: ALL_ROLES,
       },
     ],
     [],
@@ -189,8 +118,8 @@ export default function Sidebar({
 
   /** Items visible to the current user */
   const visibleItems = useMemo(
-    () => menuItems.filter((item) => item.allowedRoles.includes(userRole)),
-    [menuItems, userRole],
+    () => menuItems.filter((item) => canAccess(item.href)),
+    [menuItems],
   );
 
   const Item = ({

@@ -2,7 +2,7 @@ import { Router } from "express";
 import * as thresholdController from "../controllers/alert-threshold.controller";
 import * as historyController from "../controllers/alert-history.controller";
 import * as notificationController from "../controllers/notification.controller";
-import { authenticate, authorize } from "../middleware/auth";
+import { authenticate, authorize, STAFF_ROLES } from "../middleware/auth";
 
 const router = Router();
 
@@ -52,20 +52,31 @@ router.patch(
 );
 
 // ========================================
-// ALERT HISTORY (All Authenticated Users)
+// ALERT HISTORY (Staff roles; a plain "user" has no Alert History page)
 // ========================================
-router.get("/history", authenticate, historyController.getAlertHistory);
+router.get(
+  "/history",
+  authenticate,
+  authorize(STAFF_ROLES),
+  historyController.getAlertHistory,
+);
 
-router.get("/history/:id", authenticate, historyController.getAlertById);
+router.get(
+  "/history/:id",
+  authenticate,
+  authorize(STAFF_ROLES),
+  historyController.getAlertById,
+);
 
 router.patch(
   "/history/:id/acknowledge",
   authenticate,
+  authorize(STAFF_ROLES),
   historyController.acknowledgeAlert,
 );
 
 // ========================================
-// NOTIFICATIONS (Per User)
+// NOTIFICATIONS (Per User, all roles: the bell in the top bar)
 // ========================================
 router.get(
   "/notifications",
