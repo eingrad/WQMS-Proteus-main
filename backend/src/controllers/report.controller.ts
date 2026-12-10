@@ -12,6 +12,11 @@ import fs from "fs";
 import logger from "../config/logger";
 import prisma from "../config/database";
 import { parseReportDateRange } from "../utils/timezone";
+import { toFixedHalfUp } from "../utils/number-format";
+
+/** A summary average for the report, or "N/A" when there is none. */
+const summaryValue = (value: number | null | undefined, decimals: number): string =>
+  value === null || value === undefined ? "N/A" : toFixedHalfUp(value, decimals);
 
 /** True when the optional `interval` body field is absent or a supported value. */
 const isValidInterval = (interval: unknown): boolean =>
@@ -144,13 +149,13 @@ export const exportPDF = async (req: Request, res: Response) => {
 
     // Format summary for template
     const formattedSummary = {
-      avgPh: reportData.summary.avgPh?.toFixed(2) || "N/A",
-      avgDo: reportData.summary.avgDo?.toFixed(3) || "N/A",
-      avgNh3n: reportData.summary.avgNh3n?.toFixed(4) || "N/A",
-      avgCod: reportData.summary.avgCod?.toFixed(2) || "N/A",
-      avgBod: reportData.summary.avgBod?.toFixed(2) || "N/A",
-      avgTss: reportData.summary.avgTss?.toFixed(2) || "N/A",
-      avgDepth: reportData.summary.avgDepth?.toFixed(3) || "N/A",
+      avgPh: summaryValue(reportData.summary.avgPh, 2),
+      avgDo: summaryValue(reportData.summary.avgDo, 3),
+      avgNh3n: summaryValue(reportData.summary.avgNh3n, 4),
+      avgCod: summaryValue(reportData.summary.avgCod, 2),
+      avgBod: summaryValue(reportData.summary.avgBod, 2),
+      avgTss: summaryValue(reportData.summary.avgTss, 2),
+      avgDepth: summaryValue(reportData.summary.avgDepth, 3),
       // The hidden Proteus channels (HIDDEN_PARAMETERS) have no summary line.
       maintenanceExcluded: reportData.summary.maintenanceExcluded || 0,
       // Per-parameter Data Counts table rows, in the same order as the

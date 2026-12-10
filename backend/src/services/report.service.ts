@@ -2,6 +2,7 @@ import prisma from "../config/database";
 import { getTimeSeriesData } from "./telemetry.service";
 import { getDeviceById } from "./device.service";
 import { convertToDisplayUnit, BASE_UNITS } from "../utils/unit-conversion";
+import { toFixedHalfUp } from "../utils/number-format";
 import { expectedReadingsForInterval } from "./telemetry/aggregation/parameter-cadence";
 import { HIDDEN_PARAMETERS } from "./telemetry/queries/parameter-mapping";
 
@@ -278,20 +279,23 @@ export const generateReportData = async (
     JSON.stringify(maintenanceByParam),
   );
 
-  // Format data for report.
+  // Format data for report. A 1d bucket already holds the Malaysian date as
+  // its UTC date (see fillBucketGaps), so it is read in UTC: converting it
+  // to Malaysian time again would label each day's row 08:00 am.
+  const bucketZone = interval === "1d" ? "UTC" : "Asia/Kuala_Lumpur";
   const formattedData = (telemetryData as any[]).map((row: any) => {
     const timestamp = new Date(row.bucket);
     const formatted: Record<string, any> = {
       date: timestamp.toLocaleDateString("en-MY", {
-        timeZone: "Asia/Kuala_Lumpur",
+        timeZone: bucketZone,
       }),
       isoDate: timestamp
-        .toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })
+        .toLocaleDateString("en-CA", { timeZone: bucketZone })
         .split("T")[0], // YYYY-MM-DD
       time: timestamp.toLocaleTimeString("en-MY", {
         hour: "2-digit",
         minute: "2-digit",
-        timeZone: "Asia/Kuala_Lumpur",
+        timeZone: bucketZone,
       }),
       // Carried through so generateCSV can map "MAINT" cells to the
       // specific tag (CAL / UPT / REPL / INSP / RPR / MAINT) based on
@@ -318,7 +322,7 @@ export const generateReportData = async (
       const converted = targetUnit
         ? convertToDisplayUnit(Number(raw), param, targetUnit)
         : Number(raw);
-      formatted[param] = Number(converted).toFixed(2);
+      formatted[param] = toFixedHalfUp(Number(converted), 2);
     });
 
     return formatted;
