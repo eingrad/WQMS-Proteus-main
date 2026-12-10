@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { login } from "../../services/auth.service";
-import proteusLogo from "../../assets/proteus-logo-transparent.png";
+import logo from "../../assets/iskandar-puteri-logo.png";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -76,8 +76,8 @@ return (
       <div className="relative z-10 max-w-lg">
 
         <img
-          src={proteusLogo}
-          alt="Proteus"
+          src={logo}
+          alt="Majlis Bandaraya Iskandar Puteri"
           className="mb-10 h-auto w-[350px] max-w-full object-contain"
         />
 
@@ -126,8 +126,8 @@ return (
         {/* Mobile Logo */}
         <div className="mb-8 lg:hidden">
           <img
-            src={proteusLogo}
-            alt="Proteus"
+            src={logo}
+            alt="Majlis Bandaraya Iskandar Puteri"
             className="block h-auto w-[190px] max-w-full object-contain"
           />
 
