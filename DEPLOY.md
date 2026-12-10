@@ -209,8 +209,24 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
 ```
 It prints a generated password once; give it to the person. Without `--role`
 the account is a normal **user**, who sees only the Overview and Dashboard
-pages. Add `--role technician`, `--role qa_qc` or `--role admin` for staff
-accounts, which see the other pages as well.
+pages. For staff accounts add one of:
+
+| `--role`     | Sees                                                       |
+|--------------|------------------------------------------------------------|
+| `technician` | staff pages, including Maintenance and Calibration         |
+| `qa_qc`      | staff pages, including Data Approval                       |
+| `mbip_admin` | the council's administrator: every page except Calibration |
+| `admin`      | everything                                                 |
+
+Only an `admin` can manage user accounts through the API; an `mbip_admin`
+cannot, so it cannot make itself a full admin.
+
+To change an existing account's role, for example to `mbip_admin`:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d proteus_db -c "UPDATE user_roles SET role_id = 'mbip_admin' WHERE user_id = (SELECT id FROM users WHERE email = 'ali@example.com');"
+```
+The person then logs out and in again to get the new menu.
 
 ## Updating after a code change
 ```bash

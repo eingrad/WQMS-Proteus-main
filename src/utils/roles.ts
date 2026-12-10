@@ -1,16 +1,25 @@
 import { getStorageItem, STORAGE_KEYS } from "./storage";
 
-/** Known role IDs, as created by backend/prisma/seed.ts. */
-export type UserRole = "admin" | "qa_qc" | "technician" | "user";
+/**
+ * Known role IDs, as created by backend/prisma/seed.ts. The backend's lists
+ * are in backend/src/utils/roles.ts.
+ */
+export type UserRole = "admin" | "mbip_admin" | "qa_qc" | "technician" | "user";
 
-export const ALL_ROLES: UserRole[] = ["admin", "qa_qc", "technician", "user"];
+export const ALL_ROLES: UserRole[] = ["admin", "mbip_admin", "qa_qc", "technician", "user"];
+
+/**
+ * Admin access. "mbip_admin" is the council's administrator: every page an
+ * admin has except Calibration.
+ */
+const ADMIN_ROLES: UserRole[] = ["admin", "mbip_admin"];
 
 /**
  * Every role except the plain "user". A user (the normal, view-only account)
  * gets only the Overview and Dashboard pages. The backend refuses the same
- * role for reports and alert history (STAFF_ROLES in middleware/auth.ts).
+ * role for reports and alert history.
  */
-export const STAFF_ROLES: UserRole[] = ["admin", "qa_qc", "technician"];
+export const STAFF_ROLES: UserRole[] = [...ADMIN_ROLES, "qa_qc", "technician"];
 
 /**
  * Who may open each page. A page that isn't listed here (such as a new one)
@@ -19,8 +28,8 @@ export const STAFF_ROLES: UserRole[] = ["admin", "qa_qc", "technician"];
 const PAGE_ROLES: Record<string, UserRole[]> = {
   "/overview": ALL_ROLES,
   "/dashboard": ALL_ROLES,
-  "/data-approval": ["admin", "qa_qc"],
-  "/maintenance": ["admin", "technician"],
+  "/data-approval": [...ADMIN_ROLES, "qa_qc"],
+  "/maintenance": [...ADMIN_ROLES, "technician"],
   "/calibration": ["admin", "technician"],
 };
 
@@ -28,6 +37,8 @@ const PAGE_ROLES: Record<string, UserRole[]> = {
 const ROLE_NAME_MAP: Record<string, UserRole> = {
   administrator: "admin",
   admin: "admin",
+  "mbip administrator": "mbip_admin",
+  mbip_admin: "mbip_admin",
   "qa/qc": "qa_qc",
   qa_qc: "qa_qc",
   technician: "technician",

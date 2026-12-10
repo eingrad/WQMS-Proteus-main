@@ -53,14 +53,6 @@ export const authenticate = (
 };
 
 /**
- * Every role except the plain "user". A user (the normal, view-only account)
- * only gets the Overview and Dashboard pages, so routes behind the other pages
- * (reports, alert history) are for these roles. The web app's matching list is
- * STAFF_ROLES in src/utils/roles.ts.
- */
-export const STAFF_ROLES = ["admin", "qa_qc", "technician"];
-
-/**
  * Authorize middleware - Check user role
  * @param allowedRoles - Array of roles that are allowed to access the route
  */

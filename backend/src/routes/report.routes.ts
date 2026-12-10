@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { authenticate, authorize, STAFF_ROLES } from "../middleware/auth";
+import { authenticate, authorize } from "../middleware/auth";
+import { STAFF_ROLES } from "../utils/roles";
 import {
   generateReport,
   exportPDF,

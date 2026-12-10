@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ROLES } from "./roles";
 
 /**
  * Register request validation schema
@@ -16,8 +17,8 @@ export const registerSchema = z.object({
       "Password must contain at least one special character"
     ),
   fullName: z.string().min(2, "Full name must be at least 2 characters"),
-  role: z.enum(["admin", "user", "qa_qc", "technician"], {
-    message: "Invalid role. Must be: admin, user, qa_qc, or technician",
+  role: z.enum(ROLES, {
+    message: `Invalid role. Must be one of: ${ROLES.join(", ")}`,
   }),
 });
 
@@ -57,7 +58,7 @@ export const updateUserSchema = z.object({
     .min(2, "Full name must be at least 2 characters")
     .optional(),
   email: z.string().email("Invalid email address").optional(),
-  role: z.enum(["admin", "user", "qa_qc", "technician"]).optional(),
+  role: z.enum(ROLES).optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -90,7 +91,7 @@ export const getUsersQuerySchema = z.object({
     .string()
     .optional()
     .transform((val) => (val ? parseInt(val) : 10)),
-  role: z.enum(["admin", "user", "qa_qc", "technician"]).optional(),
+  role: z.enum(ROLES).optional(),
   isActive: z
     .string()
     .optional()

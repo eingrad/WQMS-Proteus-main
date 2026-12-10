@@ -5,12 +5,13 @@ import {
   validatePasswordStrength,
 } from "../utils/password";
 import { generateAccessToken, generateRefreshToken } from "../utils/jwt";
+import type { Role } from "../utils/roles";
 
 export interface RegisterInput {
   email: string;
   password: string;
   fullName: string;
-  role: "admin" | "user" | "qa_qc" | "technician";
+  role: Role;
 }
 
 export interface LoginInput {

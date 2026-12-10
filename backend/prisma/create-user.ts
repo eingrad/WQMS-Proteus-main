@@ -3,6 +3,7 @@ import { randomInt } from "crypto";
 import prisma from "../src/config/database";
 import { register } from "../src/services/auth.service";
 import { registerSchema } from "../src/utils/validation";
+import { ROLES, type Role } from "../src/utils/roles";
 
 /**
  * Adds a login to the app, which has no sign-up page. Run it in backend/:
@@ -16,18 +17,19 @@ import { registerSchema } from "../src/utils/validation";
  *   user        Overview and Dashboard only (the default)
  *   technician  also Calibration and the other staff pages
  *   qa_qc       staff pages
+ *   mbip_admin  the council's administrator: every page except Calibration
  *   admin       everything
  *
  * It generates the password and prints it once: give it to the person.
  */
 
-const USAGE =
-  'Usage: npx ts-node prisma/create-user.ts --email <email> --name "<full name>" [--role user|technician|qa_qc|admin]';
+const USAGE = `Usage: npx ts-node prisma/create-user.ts --email <email> --name "<full name>" [--role ${ROLES.join("|")}]`;
 
-const ROLE_ACCESS: Record<string, string> = {
+const ROLE_ACCESS: Record<Role, string> = {
   user: "Overview and Dashboard only",
   technician: "staff pages, including Calibration",
   qa_qc: "staff pages",
+  mbip_admin: "every page except Calibration",
   admin: "everything",
 };
 
@@ -79,7 +81,7 @@ async function main() {
   const { user } = await register(input.data);
 
   console.log(`✅ Created ${user.fullName} <${user.email}>`);
-  console.log(`   Role:     ${user.roleName} (${ROLE_ACCESS[user.role]})`);
+  console.log(`   Role:     ${user.roleName} (${ROLE_ACCESS[input.data.role]})`);
   console.log(`   Password: ${password}`);
   console.log("   The password is shown only now. Give it to the person.");
 }

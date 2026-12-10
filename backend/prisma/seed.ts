@@ -82,6 +82,13 @@ async function main() {
         "Full system access including user management and system configuration",
     },
     {
+      // Also added by migration 20261210000000_add_mbip_admin_role
+      roleId: "mbip_admin",
+      roleName: "MBIP Administrator",
+      description:
+        "Council administrator: the same access as an Administrator except Calibration",
+    },
+    {
       roleId: "user",
       roleName: "User",
       description: "Standard user access to view and interact with data",

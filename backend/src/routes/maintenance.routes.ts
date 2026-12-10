@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as maintenanceController from "../controllers/maintenance.controller";
 import { authenticate, authorize } from "../middleware/auth";
+import { ADMIN_ROLES } from "../utils/roles";
 
 const router = Router();
 
@@ -12,7 +13,7 @@ router.use(authenticate);
  */
 router.get(
   "/maintenance",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.getAllMaintenance
 );
 
@@ -21,19 +22,19 @@ router.get(
  */
 router.post(
   "/devices/:deviceId/maintenance",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.createMaintenance
 );
 
 router.get(
   "/devices/:deviceId/maintenance",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.getMaintenanceLogs
 );
 
 router.get(
   "/devices/:deviceId/maintenance/active",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.getActiveMaintenance
 );
 
@@ -42,13 +43,13 @@ router.get(
  */
 router.patch(
   "/maintenance/:logId/end",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.endMaintenance
 );
 
 router.delete(
   "/maintenance/:logId",
-  authorize(["admin", "technician"]),
+  authorize([...ADMIN_ROLES, "technician"]),
   maintenanceController.deleteMaintenance
 );
 

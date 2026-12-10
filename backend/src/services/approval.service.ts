@@ -2,6 +2,7 @@ import prisma from "../config/database";
 import * as auditService from "./audit.service";
 import * as notificationService from "./notification.service";
 import { getParameterColumn } from "./telemetry/queries/parameter-mapping";
+import { ADMIN_ROLES } from "../utils/roles";
 
 /**
  * Approval Service
@@ -99,20 +100,16 @@ export const createFlagRequest = async (params: CreateFlagRequestParams) => {
     // Continue anyway - audit failure shouldn't block notifications
   }
 
-  // Notify all admin users
-  const allActiveUsers = await prisma.user.findMany({
+  // Notify every active user who can approve it (the admin roles)
+  const adminUsers = await prisma.user.findMany({
     where: {
       isActive: true,
+      userRole: { roleId: { in: ADMIN_ROLES } },
     },
     include: {
       userRole: true,
     },
   });
-
-  // Filter for admin users
-  const adminUsers = allActiveUsers.filter(
-    (user) => user.userRole?.roleId === "admin",
-  );
 
   // Get device and QC user details for the notification
   const device = await prisma.device.findUnique({

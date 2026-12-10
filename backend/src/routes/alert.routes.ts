@@ -2,52 +2,53 @@ import { Router } from "express";
 import * as thresholdController from "../controllers/alert-threshold.controller";
 import * as historyController from "../controllers/alert-history.controller";
 import * as notificationController from "../controllers/notification.controller";
-import { authenticate, authorize, STAFF_ROLES } from "../middleware/auth";
+import { authenticate, authorize } from "../middleware/auth";
+import { ADMIN_ROLES, STAFF_ROLES } from "../utils/roles";
 
 const router = Router();
 
 // ========================================
-// THRESHOLD MANAGEMENT (Admin Only)
+// THRESHOLD MANAGEMENT (Admin roles)
 // ========================================
 router.get(
   "/thresholds",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.getThresholds,
 );
 
 router.get(
   "/thresholds/:id",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.getThresholdById,
 );
 
 router.post(
   "/thresholds",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.createThreshold,
 );
 
 router.put(
   "/thresholds/:id",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.updateThreshold,
 );
 
 router.delete(
   "/thresholds/:id",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.deleteThreshold,
 );
 
 router.patch(
   "/thresholds/:id/toggle",
   authenticate,
-  authorize(["admin"]),
+  authorize(ADMIN_ROLES),
   thresholdController.toggleThreshold,
 );
 
