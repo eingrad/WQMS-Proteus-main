@@ -49,6 +49,16 @@ export const getUserById = async (
 ): Promise<void> => {
   try {
     const { id } = req.params;
+
+    // Users can only view their own account unless admin
+    if (req.user?.userId !== id && req.user?.role !== "admin") {
+      res.status(403).json({
+        success: false,
+        error: "You can only view your own account",
+      });
+      return;
+    }
+
     const user = await userService.getUserById(id);
 
     res.status(200).json({

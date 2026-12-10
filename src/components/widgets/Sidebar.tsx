@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { useState, useMemo } from "react";
 import { canAccess } from "../../utils/roles";
-import proteusLogo from "../../assets/proteus-logo-transparent.png";
+import logo from "../../assets/iskandar-puteri-logo.png";
 import {
   CircleGauge,
   MapPin,
@@ -182,8 +182,8 @@ export default function Sidebar({
             onClick={() => setIsOpen(false)}
           >
             <img
-              src={proteusLogo}
-              alt="Proteus"
+              src={logo}
+              alt="Majlis Bandaraya Iskandar Puteri"
               className="block h-auto w-[190px] max-w-full object-contain"
             />
           </a>

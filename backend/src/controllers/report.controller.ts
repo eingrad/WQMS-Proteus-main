@@ -156,7 +156,9 @@ export const exportPDF = async (req: Request, res: Response) => {
       avgBod: summaryValue(reportData.summary.avgBod, 2),
       avgTss: summaryValue(reportData.summary.avgTss, 2),
       avgDepth: summaryValue(reportData.summary.avgDepth, 3),
-      // The hidden Proteus channels (HIDDEN_PARAMETERS) have no summary line.
+      // Depth is hidden (HIDDEN_PARAMETERS): its line shows only in a report
+      // that asks for it. The hidden Proteus channels have no summary line.
+      showDepth: reportData.parameters.some((p) => p.key === "depth"),
       maintenanceExcluded: reportData.summary.maintenanceExcluded || 0,
       // Per-parameter Data Counts table rows, in the same order as the
       // report's parameter list.
