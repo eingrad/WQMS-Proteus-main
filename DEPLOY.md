@@ -30,6 +30,7 @@ MQTT:  Raspberry Pi ──mqtts :8883──▶ EMQX Cloud ◀──mqtts :8883�
 | backend     | API, Prisma, Puppeteer; MQTT subscriber   | none (outbound to EMQX Cloud) |
 | database    | PostgreSQL + TimescaleDB                  | none |
 | redis       | cache                                     | none |
+| replay      | Optional: replays recorded readings (see [Replaying recorded readings](#replaying-recorded-readings)) | none |
 
 **Nothing is published on the host.** No `ufw`/router/security-group changes.
 There is no MQTT broker in this stack.
@@ -204,6 +205,71 @@ How the backend reads it (`PI_FIELD_MAP` in
 ```bash
 git pull
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+```
+
+## Replaying recorded readings
+`backend/prisma/demo-data/proteus-sungai-melayu.csv` holds 90,720 recorded
+Proteus readings for Kampung Sungai Melayu: one a minute from
+**8 Dec 2026 00:00 to 8 Feb 2027 23:59, Malaysian time**, with pH, DO, NH₃-N,
+COD, BOD, TSS, temperature and depth. It is the "Raw Data" sheet of
+`Proteus_Sungai_Melayu_Data.xlsx`, oldest first, values unchanged.
+
+The optional `replay` service puts them into the station at the date and time
+each one carries. On start it stores every reading whose time has passed.
+After that it stores each next one when its minute comes and updates the live
+cards, as a sensor message does. Readings are stored exactly as in the file:
+no calibration, no DO or NH₃-N recalculation, data quality "valid", and no
+alerts. After a restart it fills in the minutes it missed. It never stores a
+minute twice, and every hour it checks that every minute so far is there.
+
+For the dashboard to tally with the file, the station must hold **no other
+readings in the file's period**. The service never changes or deletes a
+stored reading. A minute that already holds one, such as the sensor's own
+reading or a value edited on the Data Validation page, keeps it. The service
+reports it in its log, and `check` lists it. Delete those readings before
+starting (steps 3 and 4). If you delete them later, the service stores the
+file's readings in their place within the hour.
+
+1. Build the new code (see [Updating after a code change](#updating-after-a-code-change)):
+   ```bash
+   git pull
+   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+   ```
+2. With more than one station, set `REPLAY_DEVICE_CODE` in `.env.prod` to
+   the station's code. Left empty, the replay uses the station made by the
+   seed (`SEED_DEVICE_CODE`).
+3. Compare what the station holds with the file:
+   ```bash
+   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay run --rm replay check
+   ```
+4. If `check` lists readings that are not the file's, such as the sensor's
+   own readings from 8 Dec, take a backup (see [Backups](#backups)), then
+   delete them. Without `--yes`, the command only says how many there are:
+   ```bash
+   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay run --rm replay clear
+   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay run --rm replay clear --yes
+   ```
+   This deletes only this station's readings from 8 Dec 2026 00:00 to
+   8 Feb 2027 23:59 (Malaysian time), with their Data Validation flags.
+   Earlier readings and other stations are not touched.
+5. Start the replay and watch it catch up:
+   ```bash
+   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay up -d replay
+   docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay logs -f replay
+   ```
+6. Run `check` (step 3) at any time. It compares every minute so far with
+   the file and ends with `RESULT: TALLY OK` when each one is stored once, with
+   exactly the file's values. Otherwise it lists each difference.
+
+The dashboard shows times in the time zone of the viewer's computer. On a
+computer set to Malaysian time they are exactly the file's times.
+
+**Afterwards**, stop the service. To remove the replayed readings too, run
+`clear --yes` (step 4) after stopping it. While the service runs, it puts the
+readings back within the hour.
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay stop replay
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile replay rm -f replay
 ```
 
 ## Backups

@@ -121,6 +121,36 @@ services:
       retries: 3
       start_period: 90s   # migrations run before the server starts
 
+  # ── Replay of recorded readings (optional) ──────────────────
+  # Puts the recorded Proteus readings in backend/prisma/demo-data/ into the
+  # station at the date and time each one carries: those already past at
+  # once, then each later one when its minute comes. Off unless started with
+  # --profile replay; see DEPLOY.md, "Replaying recorded readings".
+  replay:
+    image: proteus-backend:latest
+    profiles: ["replay"]
+    # The replay command itself, as the unprivileged node user (not the
+    # backend's entrypoint, which applies migrations and starts the API).
+    entrypoint: ["node", "dist/scripts/replay.js"]
+    command: ["run"]
+    user: node
+    init: true
+    depends_on:
+      backend:
+        condition: service_healthy   # migrations applied
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://proteus:${DB_PASSWORD}@database:5432/proteus_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # The station to replay into; empty = the station made by the seed.
+      REPLAY_DEVICE_CODE: ${REPLAY_DEVICE_CODE:-}
+      SEED_DEVICE_CODE: ${SEED_DEVICE_CODE:-}
+    networks: [proteus-net]
+    restart: unless-stopped
+
   # ── Frontend (static React build served by Nginx) ───────────
   # Nginx serves the SPA and reverse-proxies /api + /health to the backend,
   # so cloudflared only needs to point at this one service.
