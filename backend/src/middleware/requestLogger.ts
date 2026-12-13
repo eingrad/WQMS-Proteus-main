@@ -33,6 +33,10 @@ export const requestLogger = (
       statusCode: res.statusCode,
       duration: `${duration}ms`,
       userId: (req as any).user?.userId,
+      // Third-party data API: which key's client made the request
+      apiClient: req.apiClient
+        ? `${req.apiClient.name} (${req.apiClient.keyPrefix})`
+        : undefined,
     });
   });
 

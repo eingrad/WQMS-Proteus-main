@@ -2,7 +2,7 @@
 // Tables: users, roles, user_roles, devices, telemetry_raw, telemetry_processed,
 //         validation_status, approval_requests, audit_logs, notifications, reports,
 //         maintenance_log, alert_thresholds, alert_history, notification_preferences,
-//         revoked_tokens, custom_displays
+//         revoked_tokens, custom_displays, api_clients
 
 generator client {
   provider      = "prisma-client-js"
@@ -490,4 +490,27 @@ model SensorCalibration {
   @@unique([deviceId, parameter], name: "uq_calibration_device_param", map: "uq_calibration_device_param")
   @@index([deviceId], name: "idx_calibration_device")
   @@map("sensor_calibration")
+}
+
+// ============================================================================
+// 19. API_CLIENTS TABLE (third-party data API keys)
+// ============================================================================
+// One row per API key given to a third party for the read-only data API at
+// /api/external/v1 (EXTERNAL_API.md). The key itself is never stored: only its
+// SHA-256 hash, and its first characters to tell keys apart in lists and logs.
+// Keys are created, listed and revoked with prisma/api-keys.ts.
+model ApiClient {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @db.VarChar(255)
+  keyPrefix   String    @map("key_prefix") @db.VarChar(20)
+  keyHash     String    @unique @map("key_hash") @db.VarChar(64)
+  // true: every station, including ones added later. false: only deviceIds.
+  allStations Boolean   @default(false) @map("all_stations")
+  deviceIds   String[]  @default([]) @map("device_ids") @db.Uuid
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("api_clients")
 }

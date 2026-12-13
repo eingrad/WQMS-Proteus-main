@@ -12,6 +12,7 @@ import validationRoutes from "./routes/validation.routes";
 import alertRoutes from "./routes/alert.routes";
 import reportRoutes from "./routes/report.routes";
 import calibrationRoutes from "./routes/calibration.routes";
+import externalRoutes from "./routes/external.routes";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { requestLogger } from "./middleware/requestLogger";
 import { apiLimiter, loginLimiter } from "./middleware/rateLimit";
@@ -62,6 +63,11 @@ app.use(`${API_PREFIX}/auth/login`, loginLimiter);
 
 // Mount auth routes
 app.use(`${API_PREFIX}/auth`, authRoutes);
+
+// Third-party read-only data API (API keys, EXTERNAL_API.md). Mounted before
+// the maintenance routes below: those are mounted on API_PREFIX itself and ask
+// every request that reaches them for a staff login.
+app.use(`${API_PREFIX}/external/v1`, externalRoutes);
 
 // Mount user routes
 app.use(`${API_PREFIX}/users`, userRoutes);
