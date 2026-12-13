@@ -228,6 +228,46 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
 ```
 The person then logs out and in again to get the new menu.
 
+## Third-party data API keys
+Other organisations' systems can pull station data through a read-only API at
+`https://wqmscloud.com/api/external/v1`. [EXTERNAL_API.md](EXTERNAL_API.md) is
+the guide to send them. Give each organisation its own key:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/api-keys.ts create --name "Acme Data" --stations WQMS-SEA01
+```
+- `--stations`: the station codes it may read, comma-separated. Put a code
+  with spaces in quotes. Or use `--all-stations`: every station, including
+  ones added later.
+- `--expires 2027-12-31`: the key stops working after that day (Malaysian
+  time). Without it, the key works until you revoke it.
+
+The key is printed once; only a hash of it is stored. Send it to them
+privately, with EXTERNAL_API.md. A lost key can't be shown again: revoke it
+and create a new one.
+
+See every key (its stations, status and when it was last used), or stop one
+at once by its key ID or the prefix `list` shows:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/api-keys.ts list
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/api-keys.ts revoke wqms_Xb3k9Qp
+```
+
+The API gives the seven parameters the dashboard shows and the WQI, never
+user accounts or settings. Staff logins don't work on it, and its keys don't
+work anywhere else. A key may make 60 requests a minute, at most 2 at once.
+To change the 60 for every key, set `EXTERNAL_API_RATE_LIMIT_PER_MINUTE` in
+`.env.prod` and run the `up -d` command from step 6.
+
+**If a third party gets an HTML page instead of JSON**, Cloudflare stopped the
+request before it reached the server (bot protection or a security rule).
+Find it in the Cloudflare dashboard's security events, filtered by their IP
+address: the event names the feature that stopped it. Relax that feature for
+their IP address, or for paths starting with `/api/external/`. The API checks
+the key itself.
+
 ## Updating after a code change
 ```bash
 git pull
