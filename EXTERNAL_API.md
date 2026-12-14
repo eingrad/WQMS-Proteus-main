@@ -4,7 +4,7 @@ Read-only access to the water-quality data of the WQMS monitoring stations,
 for other organisations' systems: the stations, their 1-minute readings, and
 hourly or daily averages with the Water Quality Index (WQI).
 
-- **Base URL:** `https://wqmscloud.com/api/external/v1`
+- **Base URL:** `https://proteus.wqmscloud.com/api/external/v1`
 - **Method:** `GET` only. Nothing in this API changes data.
 - **Format:** JSON (UTF-8).
 - **For servers only.** Call it from your own server or scripts. Browsers
@@ -16,7 +16,7 @@ hourly or daily averages with the Water Quality Index (WQI).
 Every request needs your key, in the `X-API-Key` header:
 
 ```bash
-curl -H "X-API-Key: $WQMS_API_KEY" https://wqmscloud.com/api/external/v1/stations
+curl -H "X-API-Key: $WQMS_API_KEY" https://proteus.wqmscloud.com/api/external/v1/stations
 ```
 
 `Authorization: Bearer <key>` works too. A key in the URL is not accepted:
@@ -168,7 +168,7 @@ The 1-minute readings in a time range, oldest first, up to 1,000 per page.
 
 ```bash
 curl -H "X-API-Key: $WQMS_API_KEY" \
-  "https://wqmscloud.com/api/external/v1/stations/WQMS-SEA01/readings?from=2026-12-01T00:00:00%2B08:00&to=2026-12-02T00:00:00%2B08:00&parameters=ph,do"
+  "https://proteus.wqmscloud.com/api/external/v1/stations/WQMS-SEA01/readings?from=2026-12-01T00:00:00%2B08:00&to=2026-12-02T00:00:00%2B08:00&parameters=ph,do"
 ```
 
 ```json
@@ -243,7 +243,7 @@ Hourly or daily averages, with minimum, maximum, data capture and the WQI.
 
 ```bash
 curl -H "X-API-Key: $WQMS_API_KEY" \
-  "https://wqmscloud.com/api/external/v1/stations/WQMS-SEA01/averages?interval=24h&from=2026-12-01T00:00:00%2B08:00&to=2026-12-03T00:00:00%2B08:00&parameters=ph,wqi"
+  "https://proteus.wqmscloud.com/api/external/v1/stations/WQMS-SEA01/averages?interval=24h&from=2026-12-01T00:00:00%2B08:00&to=2026-12-03T00:00:00%2B08:00&parameters=ph,wqi"
 ```
 
 ```json
@@ -324,7 +324,7 @@ from urllib.parse import quote
 
 import requests
 
-BASE = "https://wqmscloud.com/api/external/v1"
+BASE = "https://proteus.wqmscloud.com/api/external/v1"
 session = requests.Session()
 session.headers["X-API-Key"] = os.environ["WQMS_API_KEY"]
 

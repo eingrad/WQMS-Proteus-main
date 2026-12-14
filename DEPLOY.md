@@ -7,8 +7,8 @@ MQTT broker): the Raspberry Pi publishes to it and the backend subscribes to it,
 both over **outbound TLS** connections.
 
 ```
-Web:   browser ─▶ Cloudflare (https://wqmscloud.com) ──tunnel──▶ cloudflared ─▶ nginx ─┬─ /api ─▶ backend ─▶ db/redis
-                                                                                        └─ /*   ─▶ React app
+Web:   browser ─▶ Cloudflare (https://proteus.wqmscloud.com) ──tunnel──▶ cloudflared ─▶ nginx ─┬─ /api ─▶ backend ─▶ db/redis
+                                                                                                └─ /*   ─▶ React app
 MQTT:  Raspberry Pi ──mqtts :8883──▶ EMQX Cloud ◀──mqtts :8883── backend (subscribes)
 ```
 
@@ -59,9 +59,12 @@ docker --version && docker compose version
 
 ## 3. Cloudflare Tunnel — create it and add ONE public hostname
 1. Cloudflare → **Zero Trust → Networks → Tunnels → Create a tunnel** → type **Cloudflared**.
-2. Name it (e.g. `aquamind`) and **copy the token** (the long `eyJ...` string after `--token`). → goes in `.env.prod`.
+2. Name it (e.g. `proteus`) and **copy the token** (the long `eyJ...` string after `--token`). → goes in `.env.prod`.
 3. Add a **Public Hostname** (the web app):
-   - Subdomain: *(blank)*  Domain: **wqmscloud.com**  Type: **HTTP**  URL: **frontend:80**
+   - Subdomain: **proteus**  Domain: **wqmscloud.com**  Type: **HTTP**  URL: **frontend:80**
+   - `wqmscloud.com` itself belongs to the older AquaMind deployment's tunnel.
+     `DOMAIN` in `.env.prod` (step 4) must be this hostname, `proteus.wqmscloud.com`:
+     the backend uses it for CORS and for the link in alert messages.
 4. It auto-creates its (proxied) DNS record — you don't add A records manually.
 
 MQTT does **not** go through the tunnel.
@@ -148,7 +151,7 @@ Once you have logged in, you can delete the `SEED_ADMIN_PASSWORD` line from
 `.env.prod` and run the `up -d` command from step 6 again, so the password
 no longer sits in the server's config.
 
-Visit **https://wqmscloud.com** — done.
+Visit **https://proteus.wqmscloud.com** — done.
 
 ## 8. The Raspberry Pi's telemetry (what the backend expects)
 The Pi connects straight to EMQX Cloud over TLS (outbound port 8883 — no ports
@@ -230,7 +233,7 @@ The person then logs out and in again to get the new menu.
 
 ## Third-party data API keys
 Other organisations' systems can pull station data through a read-only API at
-`https://wqmscloud.com/api/external/v1`. [EXTERNAL_API.md](EXTERNAL_API.md) is
+`https://proteus.wqmscloud.com/api/external/v1`. [EXTERNAL_API.md](EXTERNAL_API.md) is
 the guide to send them. Give each organisation its own key:
 ```bash
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
