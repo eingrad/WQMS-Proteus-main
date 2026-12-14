@@ -1,11 +1,14 @@
 import "dotenv/config"; // local runs: DATABASE_URL from backend/.env
 import prisma from "../src/config/database";
 import {
-  apiKeyPrefix,
-  generateApiKey,
-  hashApiKey,
-  isWellFormedApiKey,
-} from "../src/utils/api-key";
+  MALAYSIA_UTC_OFFSET_MS,
+  createApiKey,
+  endOfMalaysianDay,
+  lastMalaysianDay,
+  listApiKeys,
+  revokeApiKey,
+} from "../src/services/api-keys.service";
+import { hashApiKey, isWellFormedApiKey } from "../src/utils/api-key";
 
 /**
  * API keys for the third-party data API (/api/external/v1, EXTERNAL_API.md).
@@ -27,6 +30,10 @@ import {
  *
  * create prints the key once. Only its hash is stored, so a lost key can't be
  * shown again: revoke it and create a new one.
+ *
+ * Admins can do the same on the dashboard's API Keys page. Both use
+ * src/services/api-keys.service.ts; the audit log records changes made here
+ * as "system".
  */
 
 const USAGE = `Usage:
@@ -36,9 +43,6 @@ const USAGE = `Usage:
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Malaysia is UTC+8 all year. */
-const MALAYSIA_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** "2026-12-13 10:15", Malaysian time. */
 const malaysianTime = (date: Date): string =>
@@ -50,11 +54,9 @@ const malaysianTime = (date: Date): string =>
 /** An expiry as --expires gave it ("end of 2027-12-31"), else its time. */
 const expiryLabel = (expiresAt: Date): string => {
   const local = new Date(expiresAt.getTime() + MALAYSIA_UTC_OFFSET_MS);
-  if (local.toISOString().endsWith("T00:00:00.000Z")) {
-    const lastDay = new Date(local.getTime() - 24 * 60 * 60 * 1000);
-    return `end of ${lastDay.toISOString().slice(0, 10)}`;
-  }
-  return malaysianTime(expiresAt);
+  return local.toISOString().endsWith("T00:00:00.000Z")
+    ? `end of ${lastMalaysianDay(expiresAt)}`
+    : malaysianTime(expiresAt);
 };
 
 /** Reads `--name value` options and `--flag` switches. */
@@ -86,21 +88,10 @@ function parseOptions(
 
 /** --expires 2027-12-31: the key works until the end of that day, Malaysian time. */
 function parseExpiry(value: string): Date {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  const [year, month, day] = match ? match.slice(1).map(Number) : [];
-  const dayStart = match ? new Date(Date.UTC(year, month - 1, day)) : null;
-  if (
-    !dayStart ||
-    dayStart.getUTCFullYear() !== year ||
-    dayStart.getUTCMonth() !== month - 1 ||
-    dayStart.getUTCDate() !== day
-  ) {
+  const expiresAt = endOfMalaysianDay(value);
+  if (!expiresAt) {
     throw new Error(`--expires must be a date such as 2027-12-31, not "${value}".`);
   }
-  // Midnight at the end of that day in Malaysia.
-  const expiresAt = new Date(
-    dayStart.getTime() + 24 * 60 * 60 * 1000 - MALAYSIA_UTC_OFFSET_MS,
-  );
   if (expiresAt.getTime() <= Date.now()) {
     throw new Error(`--expires ${value} has already passed.`);
   }
@@ -154,20 +145,13 @@ async function create(argv: string[]) {
 
   const expiresAt = values.expires ? parseExpiry(values.expires) : null;
 
-  const key = generateApiKey();
-  const client = await prisma.apiClient.create({
-    data: {
-      name,
-      keyPrefix: apiKeyPrefix(key),
-      keyHash: hashApiKey(key),
-      allStations,
-      deviceIds,
-      expiresAt,
-    },
-  });
+  const { key, apiKey } = await createApiKey(
+    { name, allStations, deviceIds, expiresAt },
+    "system",
+  );
 
-  console.log(`✅ Created an API key for ${client.name}`);
-  console.log(`   Key ID:   ${client.id}`);
+  console.log(`✅ Created an API key for ${apiKey.name}`);
+  console.log(`   Key ID:   ${apiKey.id}`);
   console.log(
     `   Stations: ${allStations ? "all, including ones added later" : stationCodes.join(", ")}`,
   );
@@ -180,49 +164,56 @@ async function create(argv: string[]) {
   );
   console.log(`   API key:  ${key}`);
   console.log("   The key is shown only now. Send it to the third party privately,");
-  console.log("   with EXTERNAL_API.md. If it is lost, revoke it and create a new one.");
+  console.log(`   with the API guide: ${guideAddress()}`);
+  console.log("   If it is lost, revoke it and create a new one.");
+}
+
+/**
+ * Where the third-party guide is served (public/data-api-guide.html in the
+ * web app), from APP_URL, which production sets to https://<DOMAIN>.
+ */
+function guideAddress(): string {
+  const app = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[^\s,/]+$/.test(app)
+    ? `${app}/data-api-guide.html`
+    : "/data-api-guide.html on the web app's address (or EXTERNAL_API.md)";
 }
 
 async function list(argv: string[]) {
   if (argv.length > 0) throw new Error(`list takes no options.\n${USAGE}`);
 
-  const clients = await prisma.apiClient.findMany({ orderBy: { createdAt: "asc" } });
-  if (clients.length === 0) {
+  const keys = await listApiKeys();
+  if (keys.length === 0) {
     console.log("No API keys yet.");
     console.log(USAGE);
     return;
   }
 
-  const devices = await prisma.device.findMany({
-    select: { id: true, deviceCode: true },
-  });
-  const codeOf = new Map(devices.map((d) => [d.id, d.deviceCode]));
-
-  for (const client of clients) {
-    const status = client.revokedAt
-      ? `revoked ${malaysianTime(client.revokedAt)}`
-      : client.expiresAt && client.expiresAt.getTime() <= Date.now()
-        ? `expired ${expiryLabel(client.expiresAt)}`
-        : "active";
-    const stations = client.allStations
+  for (const key of keys) {
+    const revokedAt = key.revokedAt ? new Date(key.revokedAt) : null;
+    const expiresAt = key.expiresAt ? new Date(key.expiresAt) : null;
+    const status =
+      key.status === "revoked" && revokedAt
+        ? `revoked ${malaysianTime(revokedAt)}`
+        : key.status === "expired" && expiresAt
+          ? `expired ${expiryLabel(expiresAt)}`
+          : "active";
+    const stations = key.allStations
       ? "all"
-      : client.deviceIds.map((id) => codeOf.get(id) ?? "(deleted station)").join(", ") ||
-        "none";
+      : key.stations.map((s) => s.code ?? "(deleted station)").join(", ") || "none";
 
-    console.log(client.name);
-    console.log(`   Key ID:    ${client.id}`);
-    console.log(`   Key:       ${client.keyPrefix}…`);
+    console.log(key.name);
+    console.log(`   Key ID:    ${key.id}`);
+    console.log(`   Key:       ${key.keyPrefix}…`);
     console.log(`   Status:    ${status}`);
     console.log(`   Stations:  ${stations}`);
+    console.log(`   Expires:   ${expiresAt ? expiryLabel(expiresAt) : "never"}`);
     console.log(
-      `   Expires:   ${client.expiresAt ? expiryLabel(client.expiresAt) : "never"}`,
+      `   Last used: ${key.lastUsedAt ? malaysianTime(new Date(key.lastUsedAt)) : "never"}`,
     );
-    console.log(
-      `   Last used: ${client.lastUsedAt ? malaysianTime(client.lastUsedAt) : "never"}`,
-    );
-    console.log(`   Created:   ${malaysianTime(client.createdAt)}`);
+    console.log(`   Created:   ${malaysianTime(new Date(key.createdAt))}`);
   }
-  console.log("Times are Malaysian time.");
+  console.log("Newest first. Times are Malaysian time.");
 }
 
 async function revoke(argv: string[]) {
@@ -254,10 +245,7 @@ async function revoke(argv: string[]) {
     );
     return;
   }
-  await prisma.apiClient.update({
-    where: { id: client.id },
-    data: { revokedAt: new Date() },
-  });
+  await revokeApiKey(client.id, "system");
   console.log(`✅ Revoked the key of ${client.name} (${client.keyPrefix}…).`);
   console.log("   It stops working with its next request.");
 }

@@ -13,6 +13,7 @@ import alertRoutes from "./routes/alert.routes";
 import reportRoutes from "./routes/report.routes";
 import calibrationRoutes from "./routes/calibration.routes";
 import externalRoutes from "./routes/external.routes";
+import apiKeysRoutes from "./routes/api-keys.routes";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { requestLogger } from "./middleware/requestLogger";
 import { apiLimiter, loginLimiter } from "./middleware/rateLimit";
@@ -68,6 +69,9 @@ app.use(`${API_PREFIX}/auth`, authRoutes);
 // the maintenance routes below: those are mounted on API_PREFIX itself and ask
 // every request that reaches them for a staff login.
 app.use(`${API_PREFIX}/external/v1`, externalRoutes);
+
+// Keys for the third-party data API: the dashboard's API Keys page (admin only)
+app.use(`${API_PREFIX}/api-keys`, apiKeysRoutes);
 
 // Mount user routes
 app.use(`${API_PREFIX}/users`, userRoutes);

@@ -233,30 +233,40 @@ The person then logs out and in again to get the new menu.
 
 ## Third-party data API keys
 Other organisations' systems can pull station data through a read-only API at
-`https://proteus.wqmscloud.com/api/external/v1`. [EXTERNAL_API.md](EXTERNAL_API.md) is
-the guide to send them. Give each organisation its own key:
+`https://proteus.wqmscloud.com/api/external/v1`. The guide to send them is at
+`https://proteus.wqmscloud.com/data-api-guide.html` (**Help → API guide** in the
+app; it needs no sign-in). [EXTERNAL_API.md](EXTERNAL_API.md) is the same guide.
+
+Give each organisation its own key, on the **API Keys** page (under SYSTEM in
+the menu). Only the `admin` role sees it; `mbip_admin` and the other roles
+don't, and the server refuses them too.
+- **Create key**: who it is for, the stations it may read (or all stations,
+  including ones added later), and the last day it works (Malaysian time) or
+  no end date.
+- The key is shown once; only a hash of it is stored. Copy it and send it to
+  them privately, with the guide's address. A lost key can't be shown again:
+  revoke it and create a new one.
+- The list shows each key's stations, status and when it was last used.
+  **Revoke** stops a key at once.
+
+The audit log records each key created or revoked, with the admin who did it.
+
+The same can be done on the server, e.g. when no admin can sign in (the audit
+log then names "system"):
 ```bash
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
   npx ts-node prisma/api-keys.ts create --name "Acme Data" --stations WQMS-SEA01
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/api-keys.ts list
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  npx ts-node prisma/api-keys.ts revoke wqms_Xb3k9Qp
 ```
 - `--stations`: the station codes it may read, comma-separated. Put a code
   with spaces in quotes. Or use `--all-stations`: every station, including
   ones added later.
 - `--expires 2027-12-31`: the key stops working after that day (Malaysian
   time). Without it, the key works until you revoke it.
-
-The key is printed once; only a hash of it is stored. Send it to them
-privately, with EXTERNAL_API.md. A lost key can't be shown again: revoke it
-and create a new one.
-
-See every key (its stations, status and when it was last used), or stop one
-at once by its key ID or the prefix `list` shows:
-```bash
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
-  npx ts-node prisma/api-keys.ts list
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
-  npx ts-node prisma/api-keys.ts revoke wqms_Xb3k9Qp
-```
+- `revoke` takes the key ID or the prefix `list` shows.
 
 The API gives the seven parameters the dashboard shows and the WQI, never
 user accounts or settings. Staff logins don't work on it, and its keys don't
