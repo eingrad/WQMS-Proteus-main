@@ -19,6 +19,7 @@ import AnalyticsPage from "./pages/analytics/AnalyticsPage";
 import ParameterInfoPage from "./pages/parameters/ParameterInfoPage";
 import MaintenancePage from "./pages/maintenance/MaintenancePage";
 import CalibrationPage from "./pages/calibration/CalibrationPage";
+import ApiKeysPage from "./pages/api-keys/ApiKeysPage";
 
 /** Signed-in pages. Who may open each one is set in utils/roles.ts. */
 const PAGES: [path: string, page: ReactElement][] = [
@@ -35,6 +36,7 @@ const PAGES: [path: string, page: ReactElement][] = [
   ["/telegram-setup", <TelegramSetupGuide />],
   ["/maintenance", <MaintenancePage />],
   ["/calibration", <CalibrationPage />],
+  ["/data-api-keys", <ApiKeysPage />],
 ];
 
 /**

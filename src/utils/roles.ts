@@ -10,7 +10,7 @@ export const ALL_ROLES: UserRole[] = ["admin", "mbip_admin", "qa_qc", "technicia
 
 /**
  * Admin access. "mbip_admin" is the council's administrator: every page an
- * admin has except Calibration.
+ * admin has except Calibration and API Keys.
  */
 const ADMIN_ROLES: UserRole[] = ["admin", "mbip_admin"];
 
@@ -31,6 +31,8 @@ const PAGE_ROLES: Record<string, UserRole[]> = {
   "/data-approval": [...ADMIN_ROLES, "qa_qc"],
   "/maintenance": [...ADMIN_ROLES, "technician"],
   "/calibration": ["admin", "technician"],
+  // Keys for the third-party data API. The backend allows the same role only.
+  "/data-api-keys": ["admin"],
 };
 
 /** Map display names (roleName) to roleId for resilient matching */

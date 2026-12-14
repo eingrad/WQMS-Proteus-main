@@ -1,3 +1,5 @@
+<!-- The web app serves this guide as a page too: public/data-api-guide.html,
+     at /data-api-guide.html (Help > API guide). Change both together. -->
 # WQMS Data API (v1)
 
 Read-only access to the water-quality data of the WQMS monitoring stations,
