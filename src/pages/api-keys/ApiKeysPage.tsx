@@ -9,12 +9,14 @@ import { isAxiosError } from "axios";
 import {
   BookOpen,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   KeyRound,
   Plus,
   RefreshCw,
   TriangleAlert,
+  UserRound,
 } from "lucide-react";
 import Sidebar from "../../components/widgets/Sidebar";
 import Topbar from "../../components/widgets/Topbar";
@@ -31,19 +33,21 @@ import { getDevices, type Device } from "../../services/device.service";
 import {
   createApiKey,
   getApiKeys,
+  getKeyAccounts,
   revokeApiKey,
   type ApiKey,
-  type ApiKeyStatus,
+  type KeyAccountChoice,
 } from "../../services/api-keys.service";
+import KeyStatusChip from "./KeyStatusChip";
+import { formatDate, formatDay, formatTime, GUIDE_PATH } from "./keyDisplay";
 
 /**
  * API Keys: keys that let other organisations' systems read station data
  * through the data API (EXTERNAL_API.md). Only the "admin" role may open
- * this page (utils/roles.ts), and the backend refuses everyone else.
+ * this page (utils/roles.ts), and the backend refuses everyone else. A key
+ * given to a user account shows on that account's My API Key page
+ * (MyApiKeyPage.tsx) instead of here.
  */
-
-/** The third-party guide, a static page served from public/. */
-const GUIDE_PATH = "/data-api-guide.html";
 
 const MALAYSIA_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -56,35 +60,6 @@ const aYearAfter = (day: string): string => {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year + 1, month - 1, date)).toISOString().slice(0, 10);
 };
-
-/** "2027-12-31" → "31 Dec 2027". */
-const formatDay = (day: string): string =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-
-/** The date of a moment in Malaysian time, e.g. "14 Dec 2026". */
-const formatDate = (iso: string): string =>
-  new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "Asia/Kuala_Lumpur",
-  });
-
-/** A moment in Malaysian time, e.g. "14 Dec 2026, 10:32". */
-const formatTime = (iso: string): string =>
-  new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Kuala_Lumpur",
-  });
 
 /** What to tell the admin when a request fails. */
 const errorMessage = (error: unknown, fallback: string): string => {
@@ -101,30 +76,14 @@ const errorMessage = (error: unknown, fallback: string): string => {
   return fallback;
 };
 
-const STATUS_STYLE: Record<ApiKeyStatus, { label: string; chip: string; dot: string }> = {
-  active: {
-    label: "Active",
-    chip: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    dot: "bg-emerald-500",
-  },
-  expired: {
-    label: "Expired",
-    chip: "border-amber-200 bg-amber-50 text-amber-700",
-    dot: "bg-amber-500",
-  },
-  revoked: {
-    label: "Revoked",
-    chip: "border-slate-200 bg-slate-100 text-slate-600",
-    dot: "bg-slate-400",
-  },
-};
-
 // Class lists. Each sets a property (height, font size) once: two utilities
 // for one property, such as h-10 and h-11, apply in stylesheet order, not in
 // the order written.
 const fieldBase =
   "h-11 w-full min-w-0 rounded-xl border border-line bg-white px-4 text-ink outline-none transition-colors placeholder:text-muted/70 hover:border-brand/50 focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted";
 const inputClass = `${fieldBase} text-sm`;
+const selectClass =
+  "h-11 w-full min-w-0 appearance-none rounded-xl border border-line bg-white pl-4 pr-10 text-sm text-ink outline-none transition-colors hover:border-brand/50 focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted";
 
 export default function ApiKeysPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -182,7 +141,8 @@ export default function ApiKeysPage() {
                 <p className="mt-1 max-w-3xl text-sm text-muted">
                   A key lets another organisation's system read station data
                   through the data API. Each key reads only the stations you
-                  choose, and stops working the moment you revoke it.
+                  choose, and stops working the moment you revoke it. Give a
+                  key to a user account and they find it under My API Key.
                 </p>
               </div>
 
@@ -293,10 +253,15 @@ export default function ApiKeysPage() {
       {creating && (
         <CreateKeyDialog
           onCancel={() => setCreating(false)}
-          onCreated={(result) => {
+          onCreated={({ key, apiKey }) => {
             setCreating(false);
-            setCreated(result);
-            setKeys((list) => [result.apiKey, ...(list ?? [])]);
+            setKeys((list) => [apiKey, ...(list ?? [])]);
+            if (key !== null) setCreated({ key, apiKey });
+            else {
+              setToast(
+                `${apiKey.account?.name ?? apiKey.name} can now see the key under My API Key`,
+              );
+            }
           }}
         />
       )}
@@ -328,11 +293,23 @@ export default function ApiKeysPage() {
 }
 
 function KeyRow({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: () => void }) {
-  const status = STATUS_STYLE[apiKey.status];
   return (
     <tr className="bg-white align-top transition-colors even:bg-[#F8FBFD] hover:bg-[#EAF4FB]">
       <td className="min-w-[11rem] max-w-[16rem] px-4 py-3.5 font-medium text-ink">
         <span className="break-words">{apiKey.name}</span>
+        {apiKey.account && (
+          <span
+            title={`${apiKey.account.name} sees this key under My API Key`}
+            className="mt-1 flex items-start gap-1.5 text-xs font-normal text-muted"
+          >
+            <UserRound className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-all">
+              <span className="sr-only">Given to the account </span>
+              {apiKey.account.email}
+              {!apiKey.account.isActive && " (deactivated)"}
+            </span>
+          </span>
+        )}
       </td>
       <td className="whitespace-nowrap px-4 py-3.5">
         <code className="rounded-md bg-sidebar px-1.5 py-0.5 font-mono text-xs text-ink">
@@ -362,12 +339,7 @@ function KeyRow({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: () => void }) 
         {formatDate(apiKey.createdAt)}
       </td>
       <td className="whitespace-nowrap px-4 py-3.5">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${status.chip}`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${status.dot}`} />
-          {status.label}
-        </span>
+        <KeyStatusChip status={apiKey.status} />
         {apiKey.status === "revoked" && apiKey.revokedAt && (
           <span className="mt-1 block text-xs text-muted">{formatTime(apiKey.revokedAt)}</span>
         )}
@@ -395,11 +367,13 @@ function CreateKeyDialog({
   onCreated,
 }: {
   onCancel: () => void;
-  onCreated: (result: { key: string; apiKey: ApiKey }) => void;
+  onCreated: (result: { key: string | null; apiKey: ApiKey }) => void;
 }) {
   const titleId = useId();
   const nameId = useId();
   const nameHintId = useId();
+  const accountId = useId();
+  const accountHintId = useId();
   const scopeName = useId();
   const lastDayId = useId();
   const lastDayHintId = useId();
@@ -413,8 +387,37 @@ function CreateKeyDialog({
   const [noEndDate, setNoEndDate] = useState(false);
   const [stations, setStations] = useState<Device[] | null>(null);
   const [stationsError, setStationsError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<KeyAccountChoice[] | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  /** The account to give the key to; "": none. */
+  const [userId, setUserId] = useState("");
+  /** The name as filled in from the chosen account, until it is edited. */
+  const [nameFromAccount, setNameFromAccount] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getKeyAccounts()
+      .then((list) => {
+        if (!cancelled) setAccounts(list);
+      })
+      .catch((err) => {
+        if (!cancelled) setAccountsError(errorMessage(err, "The accounts couldn't be loaded."));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** Picks the account, and fills in the name from it unless one was typed. */
+  const chooseAccount = (id: string) => {
+    setUserId(id);
+    if (name.trim() && name !== nameFromAccount) return;
+    const account = accounts?.find((a) => a.id === id) ?? null;
+    setName(account?.name ?? "");
+    setNameFromAccount(account?.name ?? null);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -460,6 +463,7 @@ function CreateKeyDialog({
           allStations,
           stationIds: allStations ? [] : chosen,
           lastDay: noEndDate ? null : lastDay,
+          userId: userId || null,
         }),
       );
     } catch (err) {
@@ -496,6 +500,50 @@ function CreateKeyDialog({
             <p id={nameHintId} className="mt-1.5 text-xs text-muted">
               Shown in the list of keys and in the audit log.
             </p>
+          </div>
+
+          {/* Account */}
+          <div>
+            <label htmlFor={accountId} className="mb-2 block text-sm font-semibold text-ink">
+              Give it to a user account{" "}
+              <span className="font-normal text-muted">(optional)</span>
+            </label>
+            <div className="relative">
+              <select
+                id={accountId}
+                value={userId}
+                onChange={(e) => chooseAccount(e.target.value)}
+                disabled={accounts === null}
+                aria-describedby={accountHintId}
+                className={selectClass}
+              >
+                <option value="">
+                  {accounts === null && !accountsError
+                    ? "Loading accounts..."
+                    : "No account: I'll send the key myself"}
+                </option>
+                {accounts?.map((account) => (
+                  <option key={account.id} value={account.id} disabled={account.hasWorkingKey}>
+                    {account.name} ({account.email})
+                    {account.hasWorkingKey ? " · already has a key" : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+            </div>
+            <p id={accountHintId} className="mt-1.5 text-xs text-muted">
+              {userId
+                ? "They find the key under My API Key when they sign in, and can copy it any time. It isn't shown to you."
+                : "With no account, the key is shown to you once, for you to send them."}
+            </p>
+            {accountsError && (
+              <p role="alert" className="mt-1.5 text-xs text-red-700">
+                {accountsError} You can still create a key with no account.
+              </p>
+            )}
           </div>
 
           {/* Stations */}

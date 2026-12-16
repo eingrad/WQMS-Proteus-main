@@ -28,8 +28,11 @@ URLs end up in logs.
 - A key may be limited to some stations, and may have an end date.
   `GET /stations` lists the stations yours can read.
 - Keep it secret, like a password. If it may have leaked, tell us: we revoke
-  it and give you a new one. We can't show a key again, so a lost key is
-  replaced the same way.
+  it and give you a new one.
+- If your key was given to your login for the dashboard, it is under
+  **My API Key** in the dashboard's menu, where you can show and copy it any
+  time. Otherwise we can't show a key again, so a lost key is replaced like a
+  leaked one.
 
 ## Conventions
 

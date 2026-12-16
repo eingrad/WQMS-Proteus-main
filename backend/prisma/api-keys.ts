@@ -207,6 +207,11 @@ async function list(argv: string[]) {
     console.log(`   Key:       ${key.keyPrefix}…`);
     console.log(`   Status:    ${status}`);
     console.log(`   Stations:  ${stations}`);
+    if (key.account) {
+      console.log(
+        `   Account:   ${key.account.name} <${key.account.email}>${key.account.isActive ? "" : " (deactivated)"}`,
+      );
+    }
     console.log(`   Expires:   ${expiresAt ? expiryLabel(expiresAt) : "never"}`);
     console.log(
       `   Last used: ${key.lastUsedAt ? malaysianTime(new Date(key.lastUsedAt)) : "never"}`,

@@ -2,14 +2,32 @@ import type { ApiClient } from "@prisma/client";
 import prisma from "../config/database";
 import logger from "../config/logger";
 import { AuditAction, createAuditLog } from "./audit.service";
-import { apiKeyPrefix, generateApiKey, hashApiKey } from "../utils/api-key";
-import { NotFoundError, ValidationError } from "../utils/errors";
+import {
+  apiKeyEncryptionProblem,
+  apiKeyPrefix,
+  decryptApiKey,
+  encryptApiKey,
+  generateApiKey,
+  hashApiKey,
+} from "../utils/api-key";
+import {
+  AppError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../utils/errors";
 
 /**
  * Keys for the third-party data API (/api/external/v1, EXTERNAL_API.md):
  * creating, listing and revoking them. Used by the dashboard's API Keys page
  * (routes/api-keys.routes.ts, "admin" only) and by the command-line tool
  * prisma/api-keys.ts. middleware/apiKeyAuth.ts checks the keys on requests.
+ *
+ * A key can be given to a user account: that account then sees it, and can
+ * copy it any time, under "My API Key" (routes/user.routes.ts). Such a key is
+ * also stored encrypted (utils/api-key.ts), and an account has at most one
+ * working key.
  */
 
 /** Malaysia is UTC+8 all year. */
@@ -59,7 +77,19 @@ export const apiKeyStatus = (
   return "active";
 };
 
-/** A key as lists show it. The key itself is never stored, only its hash. */
+/** The user account a key was given to. */
+export interface KeyAccount {
+  id: string;
+  name: string;
+  email: string;
+  /** false once deactivated: it can no longer sign in to see the key. */
+  isActive: boolean;
+}
+
+/**
+ * A key as lists show it. Only its hash is stored, and for a key given to an
+ * account an encrypted copy, which only that account can have shown.
+ */
 export interface ApiKeySummary {
   id: string;
   /** Who the key is for. */
@@ -80,12 +110,29 @@ export interface ApiKeySummary {
   revokedAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
+  /** The account it was given to, which sees it under My API Key; null: none. */
+  account: KeyAccount | null;
 }
 
 type StationInfo = { id: string; deviceCode: string; name: string };
 
+/** The account each query loads with a key. */
+const WITH_ACCOUNT = {
+  user: { select: { id: true, fullName: true, email: true, isActive: true } },
+} as const;
+
+type ClientRow = ApiClient & {
+  user?: { id: string; fullName: string; email: string; isActive: boolean } | null;
+};
+
+/** Keys that still work at `now`: not revoked, not expired. */
+const workingAt = (now: Date) => ({
+  revokedAt: null,
+  OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+});
+
 const summarize = (
-  client: ApiClient,
+  client: ClientRow,
   stations: Map<string, StationInfo>,
 ): ApiKeySummary => ({
   id: client.id,
@@ -105,6 +152,14 @@ const summarize = (
   revokedAt: client.revokedAt?.toISOString() ?? null,
   lastUsedAt: client.lastUsedAt?.toISOString() ?? null,
   createdAt: client.createdAt.toISOString(),
+  account: client.user
+    ? {
+        id: client.user.id,
+        name: client.user.fullName,
+        email: client.user.email,
+        isActive: client.user.isActive,
+      }
+    : null,
 });
 
 const stationsById = async (ids: string[]): Promise<Map<string, StationInfo>> => {
@@ -150,6 +205,7 @@ const audit = async (
 export const listApiKeys = async (): Promise<ApiKeySummary[]> => {
   const clients = await prisma.apiClient.findMany({
     orderBy: { createdAt: "desc" },
+    include: WITH_ACCOUNT,
   });
   const stations = await stationsById([
     ...new Set(clients.flatMap((c) => (c.allStations ? [] : c.deviceIds))),
@@ -166,16 +222,22 @@ export interface NewApiKey {
   deviceIds: string[];
   /** When it stops working (see endOfMalaysianDay); null: until revoked. */
   expiresAt: Date | null;
+  /**
+   * The user account to give it to, which then sees it under My API Key.
+   * Left out or null: none, and the key is returned to show once.
+   */
+  userId?: string | null;
 }
 
 /**
  * Creates a key. Returns the key itself, which can't be shown again: only its
- * hash is stored.
+ * hash is stored. A key given to an account is returned as null instead:
+ * that account sees it under My API Key.
  */
 export const createApiKey = async (
   input: NewApiKey,
   performedBy: string,
-): Promise<{ key: string; apiKey: ApiKeySummary }> => {
+): Promise<{ key: string | null; apiKey: ApiKeySummary }> => {
   const name = input.name.trim();
   if (!name || name.length > 255) {
     throw new ValidationError("Enter who the key is for, in up to 255 characters");
@@ -198,26 +260,68 @@ export const createApiKey = async (
     throw new ValidationError("The last day has already passed");
   }
 
+  const userId = input.userId ?? null;
+  if (userId !== null) {
+    if (!UUID_PATTERN.test(userId)) {
+      throw new ValidationError("Choose the account from the list");
+    }
+    const problem = apiKeyEncryptionProblem();
+    if (problem) {
+      throw new AppError(
+        `Keys can't be given to accounts yet: ${problem}. See DEPLOY.md, "Third-party data API keys".`,
+        503,
+      );
+    }
+  }
+
   const key = generateApiKey();
-  const client = await prisma.apiClient.create({
-    data: {
-      name,
-      keyPrefix: apiKeyPrefix(key),
-      keyHash: hashApiKey(key),
-      allStations: input.allStations,
-      deviceIds,
-      expiresAt: input.expiresAt,
-    },
-  });
+  const data = {
+    name,
+    keyPrefix: apiKeyPrefix(key),
+    keyHash: hashApiKey(key),
+    allStations: input.allStations,
+    deviceIds,
+    expiresAt: input.expiresAt,
+  };
+  const client: ClientRow =
+    userId === null
+      ? await prisma.apiClient.create({ data, include: WITH_ACCOUNT })
+      : await prisma.$transaction(async (tx) => {
+          // Lock the account, so it can't be given two keys at once
+          const [account] = await tx.$queryRaw<{ full_name: string; is_active: boolean }[]>`
+            SELECT full_name, is_active FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+          if (!account) {
+            throw new ValidationError("That account no longer exists. Reload the page and try again.");
+          }
+          if (!account.is_active) {
+            throw new ValidationError(`${account.full_name}'s account is deactivated`);
+          }
+          const working = await tx.apiClient.findFirst({
+            where: { userId, ...workingAt(new Date()) },
+            select: { keyPrefix: true },
+          });
+          if (working) {
+            throw new ConflictError(
+              `${account.full_name} already has a working key (${working.keyPrefix}…). Revoke it first.`,
+            );
+          }
+          return tx.apiClient.create({
+            data: { ...data, userId, keyEncrypted: encryptApiKey(key) },
+            include: WITH_ACCOUNT,
+          });
+        });
 
   const apiKey = summarize(client, stations);
+  const account = apiKey.account;
   await audit(
     AuditAction.API_KEY_CREATED,
     performedBy,
     client,
-    `API key ${client.keyPrefix}… created for ${client.name}`,
+    `API key ${client.keyPrefix}… created for ${client.name}` +
+      (account ? `, given to the account ${account.email}` : ""),
     [
       { field: "name", oldValue: null, newValue: client.name },
+      ...(account ? [{ field: "account", oldValue: null, newValue: account.email }] : []),
       { field: "keyPrefix", oldValue: null, newValue: client.keyPrefix },
       {
         field: "stations",
@@ -229,7 +333,7 @@ export const createApiKey = async (
       { field: "lastDay", oldValue: null, newValue: apiKey.lastDay ?? "none" },
     ],
   );
-  return { key, apiKey };
+  return { key: account ? null : key, apiKey };
 };
 
 /**
@@ -243,11 +347,12 @@ export const revokeApiKey = async (
   if (!UUID_PATTERN.test(id)) throw new NotFoundError("No API key with that ID");
 
   // Only a key not yet revoked, so two revocations at once record one time.
+  // A revoked key never works again: drop its encrypted copy.
   const { count } = await prisma.apiClient.updateMany({
     where: { id, revokedAt: null },
-    data: { revokedAt: new Date() },
+    data: { revokedAt: new Date(), keyEncrypted: null },
   });
-  const client = await prisma.apiClient.findUnique({ where: { id } });
+  const client = await prisma.apiClient.findUnique({ where: { id }, include: WITH_ACCOUNT });
   if (!client) throw new NotFoundError("No API key with that ID");
 
   if (count > 0) {
@@ -263,4 +368,97 @@ export const revokeApiKey = async (
     client,
     await stationsById(client.allStations ? [] : client.deviceIds),
   );
+};
+
+/** An account the admin may give a key to, on the API Keys page. */
+export interface KeyAccountChoice extends KeyAccount {
+  /** Its role, e.g. "user"; null if it has none. */
+  role: string | null;
+  /** It has a working key already, so can't be given another. */
+  hasWorkingKey: boolean;
+}
+
+/** Every active account, by name, for the API Keys page's account picker. */
+export const listKeyAccounts = async (): Promise<KeyAccountChoice[]> => {
+  const users = await prisma.user.findMany({
+    where: { isActive: true },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      isActive: true,
+      userRole: { select: { roleId: true } },
+    },
+    orderBy: { fullName: "asc" },
+  });
+  const working = await prisma.apiClient.findMany({
+    where: { userId: { in: users.map((u) => u.id) }, ...workingAt(new Date()) },
+    select: { userId: true },
+  });
+  const withKey = new Set(working.map((k) => k.userId));
+  return users.map((u) => ({
+    id: u.id,
+    name: u.fullName,
+    email: u.email,
+    isActive: u.isActive,
+    role: u.userRole?.roleId ?? null,
+    hasWorkingKey: withKey.has(u.id),
+  }));
+};
+
+/** The key given to an account, as its My API Key page shows it. */
+export interface MyApiKey extends ApiKeySummary {
+  /** The key itself can be shown: it works, and a readable copy is stored. */
+  canReveal: boolean;
+}
+
+/**
+ * The key given to the account: its working key, else its newest one (to
+ * say it expired or was revoked). null when it was never given one. Not the
+ * key itself: revealMyApiKey gives that.
+ */
+export const getMyApiKey = async (userId: string): Promise<MyApiKey | null> => {
+  const newest = { orderBy: { createdAt: "desc" as const }, include: WITH_ACCOUNT };
+  const client =
+    (await prisma.apiClient.findFirst({ where: { userId, ...workingAt(new Date()) }, ...newest })) ??
+    (await prisma.apiClient.findFirst({ where: { userId }, ...newest }));
+  if (!client) return null;
+
+  const summary = summarize(
+    client,
+    await stationsById(client.allStations ? [] : client.deviceIds),
+  );
+  return {
+    ...summary,
+    canReveal:
+      summary.status === "active" &&
+      client.keyEncrypted !== null &&
+      apiKeyEncryptionProblem() === null,
+  };
+};
+
+/** The account's working key itself, for its My API Key page to show. */
+export const revealMyApiKey = async (userId: string): Promise<string> => {
+  const client = await prisma.apiClient.findFirst({
+    where: { userId, ...workingAt(new Date()) },
+    orderBy: { createdAt: "desc" },
+    include: WITH_ACCOUNT,
+  });
+  if (!client) throw new NotFoundError("You have no working API key");
+  if (!client.user?.isActive) throw new ForbiddenError("This account is deactivated");
+
+  const key = client.keyEncrypted ? decryptApiKey(client.keyEncrypted) : null;
+  if (!key || hashApiKey(key) !== client.keyHash) {
+    logger.warn(
+      `API key ${client.keyPrefix}… can't be shown to its account: ${
+        apiKeyEncryptionProblem() ??
+        (client.keyEncrypted
+          ? "its stored copy can't be read (was API_KEY_ENCRYPTION_SECRET changed?)"
+          : "no copy of it is stored")
+      }`,
+    );
+    throw new ConflictError("Your key can't be shown. Ask your administrator for a new one.");
+  }
+  logger.info(`API key ${client.keyPrefix}… shown to its account (${client.user.email})`);
+  return key;
 };

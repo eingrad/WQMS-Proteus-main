@@ -27,8 +27,15 @@ router.use((_req: Request, res: Response, next: NextFunction) => {
 router.get("/", apiKeysController.listApiKeys);
 
 /**
+ * @route   GET /api/api-keys/accounts
+ * @desc    The active accounts a key may be given to
+ * @access  Admin only
+ */
+router.get("/accounts", apiKeysController.listKeyAccounts);
+
+/**
  * @route   POST /api/api-keys
- * @desc    Create a key: { name, allStations, stationIds, lastDay }
+ * @desc    Create a key: { name, allStations, stationIds, lastDay, userId }
  * @access  Admin only
  */
 router.post("/", apiKeysController.createApiKey);

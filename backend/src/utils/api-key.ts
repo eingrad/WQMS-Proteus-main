@@ -42,3 +42,68 @@ export const apiKeyPrefix = (key: string): string =>
 /** True when the value has the shape of a key (checked before any lookup). */
 export const isWellFormedApiKey = (value: string): boolean =>
   API_KEY_PATTERN.test(value);
+
+/**
+ * A key given to a user account is also stored encrypted, so that account
+ * can see it again under "My API Key" (the hash still checks each request).
+ * AES-256-GCM, with a key derived from API_KEY_ENCRYPTION_SECRET (.env.prod:
+ * at least 32 characters, e.g. from `openssl rand -hex 32`). Without that
+ * secret, keys can't be given to accounts. Changing it later stops no key
+ * working, but their accounts can no longer see them.
+ */
+const ENCRYPTED_FORMAT = "v1";
+const MIN_SECRET_LENGTH = 32;
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+const encryptionSecret = (): string =>
+  (process.env.API_KEY_ENCRYPTION_SECRET ?? "").trim();
+
+/** Why keys can't be given to accounts on this server; null if they can. */
+export const apiKeyEncryptionProblem = (): string | null => {
+  const secret = encryptionSecret();
+  if (!secret) return "API_KEY_ENCRYPTION_SECRET isn't set on the server";
+  if (secret.length < MIN_SECRET_LENGTH) {
+    return `API_KEY_ENCRYPTION_SECRET must be at least ${MIN_SECRET_LENGTH} characters`;
+  }
+  return null;
+};
+
+const encryptionKey = (): Buffer | null =>
+  apiKeyEncryptionProblem() === null
+    ? crypto.createHash("sha256").update(encryptionSecret(), "utf8").digest()
+    : null;
+
+/** The key, encrypted for storage: "v1:<iv>:<tag>:<ciphertext>", base64url. */
+export const encryptApiKey = (key: string): string => {
+  const secret = encryptionKey();
+  if (!secret) throw new Error(apiKeyEncryptionProblem() ?? "No encryption key");
+  const iv = crypto.randomBytes(IV_BYTES);
+  const cipher = crypto.createCipheriv("aes-256-gcm", secret, iv, {
+    authTagLength: TAG_BYTES,
+  });
+  const encrypted = Buffer.concat([cipher.update(key, "utf8"), cipher.final()]);
+  return [ENCRYPTED_FORMAT, iv, cipher.getAuthTag(), encrypted]
+    .map((part) => (typeof part === "string" ? part : part.toString("base64url")))
+    .join(":");
+};
+
+/**
+ * The key back from encryptApiKey's result. null when it can't be read: no
+ * secret, a different secret, or a damaged value.
+ */
+export const decryptApiKey = (stored: string): string | null => {
+  const secret = encryptionKey();
+  const parts = stored.split(":");
+  if (!secret || parts.length !== 4 || parts[0] !== ENCRYPTED_FORMAT) return null;
+  try {
+    const [iv, tag, encrypted] = parts.slice(1).map((p) => Buffer.from(p, "base64url"));
+    const decipher = crypto.createDecipheriv("aes-256-gcm", secret, iv, {
+      authTagLength: TAG_BYTES,
+    });
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+};

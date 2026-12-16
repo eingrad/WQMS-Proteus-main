@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as userController from "../controllers/user.controller";
+import * as apiKeysController from "../controllers/api-keys.controller";
 import { authenticate, authorize } from "../middleware/auth";
 
 const router = Router();
@@ -17,6 +18,21 @@ router.get("/", authorize(["admin"]), userController.getAllUsers);
 // ============================================================================
 // /me routes MUST come BEFORE /:id routes, otherwise Express treats "me" as an ID
 // ============================================================================
+
+/**
+ * @route   GET /api/users/me/api-key
+ * @desc    The data API key an admin gave this account (My API Key), without
+ *          the key itself; null when it has none
+ * @access  Private
+ */
+router.get("/me/api-key", apiKeysController.getMyApiKey);
+
+/**
+ * @route   POST /api/users/me/api-key/reveal
+ * @desc    That key itself, while it works
+ * @access  Private
+ */
+router.post("/me/api-key/reveal", apiKeysController.revealMyApiKey);
 
 /**
  * @route   GET /api/users/me/notification-preferences

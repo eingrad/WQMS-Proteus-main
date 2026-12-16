@@ -15,6 +15,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/telegram-setup": "Telegram Setup",
   "/calibration": "Calibration",
   "/data-api-keys": "API Keys",
+  "/my-api-key": "My API Key",
 };
 
 const APP_NAME = "Proteus";
