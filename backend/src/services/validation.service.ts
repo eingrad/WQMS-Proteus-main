@@ -1,6 +1,7 @@
 import prisma from "../config/database";
 import { getTimeSeriesData } from "./telemetry/operations/aggregation";
 import { expectedReadingsForInterval } from "./telemetry/aggregation/parameter-cadence";
+import type { ReadingView } from "./offline-periods.service";
 
 export interface ValidationRecord {
   recordId: string;
@@ -194,6 +195,8 @@ export const getValidationTableData = async (options: {
   endDate: Date;
   page?: number;
   limit?: number;
+  /** "all" only for the admin role: see offline-periods.service.ts */
+  view?: ReadingView;
 }) => {
   const { deviceId, startDate, endDate, page = 1, limit = 100 } = options;
 
@@ -214,6 +217,7 @@ export const getValidationTableData = async (options: {
     endDate,
     interval: "1h",
     parameters: "ph,do,nh3n,cod,bod,tss,temperature,pressure,depth",
+    view: options.view ?? "public",
   });
 
   // Fetch human validation flags for the date range

@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { isAxiosError } from "axios";
 import {
@@ -16,10 +15,18 @@ import {
   Plus,
   RefreshCw,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import Sidebar from "../../components/widgets/Sidebar";
 import Topbar from "../../components/widgets/Topbar";
+import { Modal, ModalHeader } from "../../components/common/Modal";
+import {
+  buttonBase,
+  dangerButton,
+  modalFooter,
+  primaryButton,
+  primaryLook,
+  secondaryButton,
+} from "../../components/common/dialogStyles";
 import { getDevices, type Device } from "../../services/device.service";
 import {
   createApiKey,
@@ -115,12 +122,6 @@ const STATUS_STYLE: Record<ApiKeyStatus, { label: string; chip: string; dot: str
 // Class lists. Each sets a property (height, font size) once: two utilities
 // for one property, such as h-10 and h-11, apply in stylesheet order, not in
 // the order written.
-const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const primaryLook = "bg-brand text-white hover:bg-brand-hover focus-visible:outline-brand";
-const primaryButton = `${buttonBase} h-10 ${primaryLook}`;
-const secondaryButton = `${buttonBase} h-10 border border-line bg-white text-ink hover:bg-brand-light focus-visible:outline-brand`;
-const dangerButton = `${buttonBase} h-10 bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600`;
 const fieldBase =
   "h-11 w-full min-w-0 rounded-xl border border-line bg-white px-4 text-ink outline-none transition-colors placeholder:text-muted/70 hover:border-brand/50 focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-muted";
 const inputClass = `${fieldBase} text-sm`;
@@ -388,75 +389,6 @@ function KeyRow({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: () => void }) 
     </tr>
   );
 }
-
-/** A centred dialog. Escape and a click outside call onDismiss, if given. */
-function Modal({
-  labelledBy,
-  onDismiss,
-  children,
-}: {
-  labelledBy: string;
-  onDismiss?: () => void;
-  children: ReactNode;
-}) {
-  useEffect(() => {
-    if (!onDismiss) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onDismiss();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onDismiss]);
-
-  return (
-    <div
-      className="fixed inset-0 z-[1070] flex items-start justify-center overflow-y-auto bg-[#0F2942]/40 p-4 sm:items-center"
-      onMouseDown={(event) => {
-        if (onDismiss && event.target === event.currentTarget) onDismiss();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        className="my-8 w-full max-w-lg rounded-2xl border border-line bg-white shadow-xl"
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ModalHeader({
-  titleId,
-  title,
-  onClose,
-}: {
-  titleId: string;
-  title: string;
-  onClose?: () => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-      <h2 id={titleId} className="text-base font-semibold text-ink">
-        {title}
-      </h2>
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="-m-1.5 rounded-lg p-1.5 text-muted transition-colors hover:bg-sidebar hover:text-ink"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      )}
-    </div>
-  );
-}
-
-const modalFooter =
-  "flex flex-col-reverse gap-2 rounded-b-2xl border-t border-line bg-[#F8FBFE] px-5 py-4 sm:flex-row sm:justify-end";
 
 function CreateKeyDialog({
   onCancel,

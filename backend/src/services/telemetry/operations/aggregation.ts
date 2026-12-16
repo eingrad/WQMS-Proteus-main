@@ -11,6 +11,11 @@ import { isMovingAverage } from "../aggregation/interval-mapping";
 import { validateParameterValues } from "../validation/parameter-validator";
 import { computeWQI, classifyWQI } from "../wqi";
 import redis from "../../redis.service";
+import {
+  periodsTag,
+  periodsToHide,
+  type ReadingView,
+} from "../../offline-periods.service";
 
 interface TimeSeriesOptions {
   deviceId: string;
@@ -18,6 +23,13 @@ interface TimeSeriesOptions {
   endDate: Date;
   interval: string;
   parameters: string;
+  /**
+   * Whose view (offline-periods.service.ts): "public", the default, leaves
+   * out readings inside the station's offline periods; "all" is the admin
+   * role's, with every stored reading. Reports and the third-party API always
+   * use "public".
+   */
+  view?: ReadingView;
 }
 
 interface HourlyAvgOptions {
@@ -25,6 +37,7 @@ interface HourlyAvgOptions {
   startDate: Date;
   endDate: Date;
   parameter: string;
+  view?: ReadingView;
 }
 
 /**
@@ -73,15 +86,18 @@ const CACHE_TTL: Record<string, number> = {
 };
 
 /**
- * Build a deterministic cache key from query parameters
+ * Build a deterministic cache key from query parameters. `viewTag` keeps the
+ * admin's results (every reading) apart from everyone else's, and changes
+ * when the station's offline periods change, so neither is ever served the
+ * other's.
  */
-const buildCacheKey = (options: TimeSeriesOptions): string => {
+const buildCacheKey = (options: TimeSeriesOptions, viewTag: string): string => {
   const { deviceId, startDate, endDate, interval, parameters } = options;
   // Round start/end to minute to improve cache hit rate for near-identical queries
   const startMin = Math.floor(startDate.getTime() / 60000);
   const endMin = Math.floor(endDate.getTime() / 60000);
   const sortedParams = parameters.split(",").map(p => p.trim()).sort().join(",");
-  return `cache:timeseries:${deviceId}:${interval}:${sortedParams}:${startMin}:${endMin}`;
+  return `cache:timeseries:${viewTag}:${deviceId}:${interval}:${sortedParams}:${startMin}:${endMin}`;
 };
 
 /**
@@ -91,9 +107,17 @@ const buildCacheKey = (options: TimeSeriesOptions): string => {
  */
 export const getTimeSeriesData = async (options: TimeSeriesOptions) => {
   const { deviceId, startDate, endDate, interval, parameters } = options;
+  const view = options.view ?? "public";
+
+  // Offline periods to leave out (none for the admin role's view)
+  const hiddenPeriods = await periodsToHide(view, [deviceId]);
+  const hideOfflinePeriods = hiddenPeriods.length > 0;
 
   // --- Redis cache check ---
-  const cacheKey = buildCacheKey(options);
+  const cacheKey = buildCacheKey(
+    options,
+    view === "all" ? "all" : periodsTag(hiddenPeriods),
+  );
   const ttl = CACHE_TTL[interval] || 60;
 
   if (redis.isRedisAvailable()) {
@@ -134,6 +158,7 @@ export const getTimeSeriesData = async (options: TimeSeriesOptions) => {
         endDate,
         interval,
         paramList: queryParamList,
+        hideOfflinePeriods,
       })
     : buildRegularAggregationQuery({
         deviceId,
@@ -141,6 +166,7 @@ export const getTimeSeriesData = async (options: TimeSeriesOptions) => {
         endDate,
         interval,
         paramList: queryParamList,
+        hideOfflinePeriods,
       });
 
   // Execute raw SQL query with parameterized binding
@@ -279,6 +305,7 @@ export const getTimeSeriesData = async (options: TimeSeriesOptions) => {
  */
 export const getHourlyAverages = async (options: HourlyAvgOptions) => {
   const { deviceId, startDate, endDate, parameter } = options;
+  const hiddenPeriods = await periodsToHide(options.view ?? "public", [deviceId]);
 
   // Build hourly aggregation query
   const { query, params } = buildRegularAggregationQuery({
@@ -287,6 +314,7 @@ export const getHourlyAverages = async (options: HourlyAvgOptions) => {
     endDate,
     interval: "1h",
     paramList: [parameter],
+    hideOfflinePeriods: hiddenPeriods.length > 0,
   });
 
   const results = await prisma.$queryRawUnsafe(

@@ -1,6 +1,13 @@
 import { Decimal } from "@prisma/client/runtime/library";
 import prisma from "../config/database";
 import * as auditService from "./audit.service";
+import logger from "../config/logger";
+import {
+  isOfflineAt,
+  outsidePeriods,
+  periodsToHide,
+  type ReadingView,
+} from "./offline-periods.service";
 
 interface MinuteDataPoint {
   deviceId: string;
@@ -102,6 +109,15 @@ export const batchEvaluateParameters = async (
   aggregatedData: Record<string, number | Decimal | null>,
 ) => {
   const results: EvaluationResult[] = [];
+
+  // A station an admin has shown as offline raises no alerts, so no email,
+  // in-app or Telegram notification either (offline-periods.service.ts)
+  if (await isOfflineAt(deviceId, minuteTimestamp)) {
+    logger.debug(
+      `Alerts paused: station ${deviceId} is shown as offline at ${minuteTimestamp.toISOString()}`,
+    );
+    return results;
+  }
 
   // aggregatedData keys are the canonical parameter names
   // (ph, do, nh3n, cod, bod, tss, temperature, pressure, depth)
@@ -271,6 +287,8 @@ export const getAlertHistory = async (filters?: {
   startDate?: Date;
   endDate?: Date;
   limit?: number;
+  /** "all" only for the admin role: see offline-periods.service.ts */
+  view?: ReadingView;
 }) => {
   const {
     deviceId,
@@ -280,7 +298,12 @@ export const getAlertHistory = async (filters?: {
     startDate,
     endDate,
     limit = 100,
+    view = "public",
   } = filters || {};
+
+  // Alerts are paused in offline periods; this also hides one raised for a
+  // reading that ended up inside a period (e.g. a sensor clock running ahead)
+  const periods = await periodsToHide(view, deviceId ? [deviceId] : undefined);
 
   const alerts = await prisma.alertHistory.findMany({
     where: {
@@ -292,6 +315,7 @@ export const getAlertHistory = async (filters?: {
         gte: startDate,
         lte: endDate,
       },
+      AND: [outsidePeriods(periods)],
     },
     include: {
       threshold: true,

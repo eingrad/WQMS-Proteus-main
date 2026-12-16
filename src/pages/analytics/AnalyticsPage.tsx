@@ -8,6 +8,7 @@ import AnalyticsControls from "../../components/widgets/AnalyticsControl";
 import EmptyState from "../../components/common/EmptyState";
 import { getDevices } from "../../services/device.service";
 import { getTimeSeriesData } from "../../services/telemetry.service";
+import { getDeviceStatus } from "../../services/deviceStatus.service";
 import { malaysiaDayStart, malaysiaDayEnd } from "../../utils/dateFormat";
 import { DISPLAY_PARAMETERS } from "../../data/constants";
 import { useUnits } from "../../context/UnitContext";
@@ -111,8 +112,6 @@ export default function AnalyticsPage() {
 
     const run = async () => {
       try {
-        const { getDeviceStatus } =
-          await import("../../services/deviceStatus.service");
         const status = await getDeviceStatus(device);
         setLatestDataTime(
           status.latestTimestamp ? new Date(status.latestTimestamp) : null,

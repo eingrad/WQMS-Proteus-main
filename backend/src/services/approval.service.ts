@@ -3,6 +3,12 @@ import * as auditService from "./audit.service";
 import * as notificationService from "./notification.service";
 import { getParameterColumn } from "./telemetry/queries/parameter-mapping";
 import { ADMIN_ROLES } from "../utils/roles";
+import {
+  notInOfflinePeriodSql,
+  outsidePeriods,
+  periodsToHide,
+  type ReadingView,
+} from "./offline-periods.service";
 
 /**
  * Approval Service
@@ -16,6 +22,8 @@ interface CreateFlagRequestParams {
   flagType: string;
   remarks: string;
   qcReviewerId: string;
+  /** The requester's view, for the reading count: see offline-periods.service.ts */
+  view?: ReadingView;
 }
 
 interface ApproveFlagParams {
@@ -42,6 +50,7 @@ export const createFlagRequest = async (params: CreateFlagRequestParams) => {
     flagType,
     remarks,
     qcReviewerId,
+    view = "public",
   } = params;
 
   // Round to hour start
@@ -60,6 +69,7 @@ export const createFlagRequest = async (params: CreateFlagRequestParams) => {
         gte: timeFrom,
         lt: timeTo,
       },
+      AND: [outsidePeriods(await periodsToHide(view, [deviceId]))],
     },
   });
 
@@ -175,9 +185,74 @@ export const createFlagRequest = async (params: CreateFlagRequestParams) => {
 };
 
 /**
+ * Each request with its hour's reading count and the parameter's average over
+ * that hour. For every role but admin, readings inside a station's offline
+ * periods are left out (offline-periods.service.ts).
+ */
+const withHourData = async <
+  T extends {
+    stationId: string;
+    parameterCode: string;
+    timeFrom: Date;
+    timeTo: Date;
+  },
+>(
+  approvals: T[],
+  view: ReadingView,
+) => {
+  const periods = await periodsToHide(view, [
+    ...new Set(approvals.map((a) => a.stationId)),
+  ]);
+  const hidden = periods.length > 0 ? `AND ${notInOfflinePeriodSql("tp")}` : "";
+
+  return Promise.all(
+    approvals.map(async (approval) => {
+      const recordCount = await prisma.telemetryProcessed.count({
+        where: {
+          deviceId: approval.stationId,
+          observedAt: {
+            gte: approval.timeFrom,
+            lt: approval.timeTo,
+          },
+          AND: [outsidePeriods(periods)],
+        },
+      });
+
+      //Calculate 1-hour aggregated value for the parameter.
+      // getParameterColumn is the whitelist for the raw-SQL column name;
+      // an unknown parameter code has no column, so it has no value.
+      const columnName = getParameterColumn(approval.parameterCode);
+      const aggregation = columnName
+        ? await prisma.$queryRawUnsafe<any[]>(
+            `SELECT AVG(tp."${columnName}") as avg_value
+             FROM telemetry_processed tp
+             WHERE tp.device_id = $1::uuid
+               AND tp.observed_at >= $2
+               AND tp.observed_at < $3
+               ${hidden}`,
+            approval.stationId,
+            approval.timeFrom,
+            approval.timeTo,
+          )
+        : [];
+
+      const hourlyValue = aggregation[0]?.avg_value
+        ? Number(aggregation[0].avg_value)
+        : null;
+
+      return {
+        ...approval,
+        recordCount,
+        hourlyValue,
+      };
+    }),
+  );
+};
+
+/**
  * Get all pending approval requests (for admin)
  */
-export const getPendingApprovals = async () => {
+export const getPendingApprovals = async (view: ReadingView = "public") => {
   const approvals = await prisma.approvalRequest.findMany({
     where: {
       adminStatus: "pending",
@@ -202,55 +277,16 @@ export const getPendingApprovals = async () => {
     },
   });
 
-  // Get record counts and hourly values for each approval
-  const approvalsWithData = await Promise.all(
-    approvals.map(async (approval) => {
-      const recordCount = await prisma.telemetryProcessed.count({
-        where: {
-          deviceId: approval.stationId,
-          observedAt: {
-            gte: approval.timeFrom,
-            lt: approval.timeTo,
-          },
-        },
-      });
-
-      //Calculate 1-hour aggregated value for the parameter.
-      // getParameterColumn is the whitelist for the raw-SQL column name;
-      // an unknown parameter code has no column, so it has no value.
-      const columnName = getParameterColumn(approval.parameterCode);
-      const aggregation = columnName
-        ? await prisma.$queryRawUnsafe<any[]>(
-            `SELECT AVG("${columnName}") as avg_value
-             FROM telemetry_processed
-             WHERE device_id = $1::uuid
-               AND observed_at >= $2
-               AND observed_at < $3`,
-            approval.stationId,
-            approval.timeFrom,
-            approval.timeTo,
-          )
-        : [];
-
-      const hourlyValue = aggregation[0]?.avg_value
-        ? Number(aggregation[0].avg_value)
-        : null;
-
-      return {
-        ...approval,
-        recordCount,
-        hourlyValue,
-      };
-    }),
-  );
-
-  return approvalsWithData;
+  return withHourData(approvals, view);
 };
 
 /**
  * Get all approval requests (for admin) - includes pending, approved, and rejected
  */
-export const getAllApprovals = async (status?: string) => {
+export const getAllApprovals = async (
+  status?: string,
+  view: ReadingView = "public",
+) => {
   const where: any = {
     approvalType: "flag",
   };
@@ -281,49 +317,7 @@ export const getAllApprovals = async (status?: string) => {
     },
   });
 
-  // Get record counts and hourly values for each approval
-  const approvalsWithData = await Promise.all(
-    approvals.map(async (approval) => {
-      const recordCount = await prisma.telemetryProcessed.count({
-        where: {
-          deviceId: approval.stationId,
-          observedAt: {
-            gte: approval.timeFrom,
-            lt: approval.timeTo,
-          },
-        },
-      });
-
-      //Calculate 1-hour aggregated value for the parameter.
-      // getParameterColumn is the whitelist for the raw-SQL column name;
-      // an unknown parameter code has no column, so it has no value.
-      const columnName = getParameterColumn(approval.parameterCode);
-      const aggregation = columnName
-        ? await prisma.$queryRawUnsafe<any[]>(
-            `SELECT AVG("${columnName}") as avg_value
-             FROM telemetry_processed
-             WHERE device_id = $1::uuid
-               AND observed_at >= $2
-               AND observed_at < $3`,
-            approval.stationId,
-            approval.timeFrom,
-            approval.timeTo,
-          )
-        : [];
-
-      const hourlyValue = aggregation[0]?.avg_value
-        ? Number(aggregation[0].avg_value)
-        : null;
-
-      return {
-        ...approval,
-        recordCount,
-        hourlyValue,
-      };
-    }),
-  );
-
-  return approvalsWithData;
+  return withHourData(approvals, view);
 };
 
 /**

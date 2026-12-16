@@ -1,4 +1,5 @@
 import { getParameterColumn } from "../queries/parameter-mapping";
+import { notInOfflinePeriodSql } from "../../offline-periods.service";
 import { getDataQualityThresholds } from "./data-quality";
 import { expectedReadingsForInterval } from "./parameter-cadence";
 
@@ -65,6 +66,14 @@ const MAINTENANCE_REASON_SQL = `
     ORDER BY m.start_time DESC
     LIMIT 1
   ))`;
+
+/**
+ * Extra WHERE/ON condition that leaves out readings inside the station's
+ * offline periods (offline-periods.service.ts), for every viewer but the
+ * admin role. Empty when nothing is to be hidden, so the SQL is unchanged.
+ */
+const offlineFilter = (hideOfflinePeriods: boolean | undefined): string =>
+  hideOfflinePeriods ? `AND ${notInOfflinePeriodSql("tp")}` : "";
 
 /**
  * Parameters that map to a real column, paired with that column.
@@ -159,6 +168,7 @@ export const buildAggregationColumns = (paramList: string[]): string => {
  * Build complete regular aggregation query
  * Returns { query, params } for use with $queryRawUnsafe parameterized binding
  * Params: $1=deviceId, $2=startDate, $3=endDate, $4=interval
+ * hideOfflinePeriods: leave out readings inside the station's offline periods
  */
 export const buildRegularAggregationQuery = (options: {
   deviceId: string;
@@ -166,8 +176,10 @@ export const buildRegularAggregationQuery = (options: {
   endDate: Date;
   interval: string;
   paramList: string[];
+  hideOfflinePeriods?: boolean;
 }): { query: string; params: any[] } => {
   const { deviceId, startDate, endDate, interval, paramList } = options;
+  const hidden = offlineFilter(options.hideOfflinePeriods);
   const thresholds = getDataQualityThresholds(interval);
   // Fallback if thresholds is null
   const expectedPoints = thresholds?.expected ?? 60;
@@ -182,6 +194,7 @@ export const buildRegularAggregationQuery = (options: {
       WHERE tp.device_id = $1::uuid
         AND tp.observed_at >= $2::timestamptz
         AND tp.observed_at < $3::timestamptz
+        ${hidden}
       GROUP BY bucket
     )
     SELECT
@@ -198,6 +211,7 @@ export const buildRegularAggregationQuery = (options: {
       AND tp.device_id = $1::uuid
       AND tp.observed_at >= $2::timestamptz
       AND tp.observed_at < $3::timestamptz
+      ${hidden}
     GROUP BY tb.bucket
     ORDER BY tb.bucket DESC
   `;
@@ -226,6 +240,7 @@ export const buildRegularAggregationQuery = (options: {
  *
  * Returns { query, params } for use with $queryRawUnsafe parameterized binding
  * Params: $1=deviceId, $2=lead-in start, $3=endDate, $4=first hour to output
+ * hideOfflinePeriods: leave out readings inside the station's offline periods
  */
 export const buildMovingAverageQuery = (options: {
   deviceId: string;
@@ -233,8 +248,10 @@ export const buildMovingAverageQuery = (options: {
   endDate: Date;
   interval: string;
   paramList: string[];
+  hideOfflinePeriods?: boolean;
 }): { query: string; params: any[] } => {
   const { deviceId, startDate, endDate, interval, paramList } = options;
+  const hidden = offlineFilter(options.hideOfflinePeriods);
   const windowHours = MOVING_AVERAGE_HOURS[interval];
   if (!windowHours) {
     throw new Error(`Unsupported moving-average interval: ${interval}`);
@@ -295,6 +312,7 @@ export const buildMovingAverageQuery = (options: {
       WHERE tp.device_id = $1::uuid
         AND tp.observed_at >= $2::timestamptz
         AND tp.observed_at < $3::timestamptz
+        ${hidden}
       GROUP BY 1
     ),
     rolling AS (

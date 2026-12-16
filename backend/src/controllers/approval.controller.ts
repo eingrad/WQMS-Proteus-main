@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import * as approvalService from "../services/approval.service";
+import { readingViewFor } from "../services/offline-periods.service";
 
 /**
  * Validation schemas
@@ -76,6 +77,7 @@ export const requestFlag = async (
       ...validatedData,
       hourTimestamp: new Date(validatedData.hourTimestamp),
       qcReviewerId: userId,
+      view: readingViewFor(req.user),
     });
 
     res.status(201).json({
@@ -112,7 +114,9 @@ export const getPendingApprovals = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const approvals = await approvalService.getPendingApprovals();
+    const approvals = await approvalService.getPendingApprovals(
+      readingViewFor(req.user),
+    );
 
     res.json({
       success: true,
@@ -158,6 +162,7 @@ export const getAllApprovals = async (
 
     const approvals = await approvalService.getAllApprovals(
       validatedQuery.status,
+      readingViewFor(req.user),
     );
 
     res.json({

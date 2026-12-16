@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import * as alertEvaluation from "../services/alert-evaluation.service";
+import { readingViewFor } from "../services/offline-periods.service";
 
 /**
  * Validation schemas
@@ -44,6 +45,7 @@ export const getAlertHistory = async (req: Request, res: Response, next: NextFun
         ? new Date(validatedQuery.endDate)
         : undefined,
       limit: validatedQuery.limit ? parseInt(validatedQuery.limit) : 100,
+      view: readingViewFor(req.user),
     };
 
     const alerts = await alertEvaluation.getAlertHistory(filters);
@@ -74,7 +76,10 @@ export const getAlertById = async (req: Request, res: Response, next: NextFuncti
   try {
     const { id } = req.params;
 
-    const alerts = await alertEvaluation.getAlertHistory({ limit: 1 });
+    const alerts = await alertEvaluation.getAlertHistory({
+      limit: 1,
+      view: readingViewFor(req.user),
+    });
     const alert = alerts.find((a) => a.id === id);
 
     if (!alert) {
