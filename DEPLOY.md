@@ -300,12 +300,18 @@ item.
 
 To show the key again, the server keeps a copy of each such key, encrypted
 with `API_KEY_ENCRYPTION_SECRET` from `.env.prod`. Add it once, before giving
-the first key to an account (the first command printing nothing means it isn't
-there yet):
+the first key to an account. The first command prints `0` while it isn't there
+yet. None of these commands print the secret itself, so it doesn't end up on
+screen, in a screenshot or in a chat:
 ```bash
-grep API_KEY_ENCRYPTION_SECRET .env.prod
+grep -c '^API_KEY_ENCRYPTION_SECRET=.' .env.prod
 printf '\nAPI_KEY_ENCRYPTION_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.prod
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+```
+To check the backend has it:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  sh -c '[ ${#API_KEY_ENCRYPTION_SECRET} -ge 32 ] && echo "secret set" || echo "secret missing"'
 ```
 - Without it, the API Keys page refuses to give keys to accounts, and says
   why. Keys for no account work as before.
@@ -314,6 +320,13 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
   later: the keys keep working, but My API Key can no longer show them ("Your
   key can't be shown"). If it was changed or lost, revoke those keys and give
   the accounts new ones.
+
+To replace it, for instance after it was shown somewhere, run this and then
+the `up -d` command above. Keys already given to accounts can then no longer
+be shown: revoke them and give the accounts new ones.
+```bash
+sed -i "s/^API_KEY_ENCRYPTION_SECRET=.*/API_KEY_ENCRYPTION_SECRET=$(openssl rand -hex 32)/" .env.prod
+```
 
 To list the keys given to accounts:
 ```bash
