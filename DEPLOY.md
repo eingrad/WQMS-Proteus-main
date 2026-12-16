@@ -245,7 +245,8 @@ don't, and the server refuses them too.
   no end date.
 - The key is shown once; only a hash of it is stored. Copy it and send it to
   them privately, with the guide's address. A lost key can't be shown again:
-  revoke it and create a new one.
+  revoke it and create a new one. (A key given to a user account is different:
+  see below.)
 - The list shows each key's stations, status and when it was last used.
   **Revoke** stops a key at once.
 
@@ -280,6 +281,45 @@ Find it in the Cloudflare dashboard's security events, filtered by their IP
 address: the event names the feature that stopped it. Relax that feature for
 their IP address, or for paths starting with `/api/external/`. The API checks
 the key itself.
+
+### Giving a key to a user account (My API Key)
+A key can also go to a user account of this app, of any role, including the
+view-only `user`: in **Create key**, choose the account under **Give it to a
+user account**. The key isn't shown to you then. Instead, that account gets a
+**My API Key** item in its menu (under SYSTEM), where it can show and copy the
+key any time, and sees the stations it reads, its last day, when it was last
+used, and how to use it. Accounts that were never given a key don't see the
+item.
+- An account has one working key at a time. To change its stations or last
+  day, revoke its key and give it a new one. A revoked or expired key stays on
+  its page, marked as such, until the account gets a new one.
+- Revoking works as for any key, and also deletes the stored copy.
+- Deactivating the account doesn't stop its key: revoke the key too.
+  Permanently deleting the account keeps the key working, but unlinks it and
+  deletes the copy.
+
+To show the key again, the server keeps a copy of each such key, encrypted
+with `API_KEY_ENCRYPTION_SECRET` from `.env.prod`. Add it once, before giving
+the first key to an account (the first command printing nothing means it isn't
+there yet):
+```bash
+grep API_KEY_ENCRYPTION_SECRET .env.prod
+printf '\nAPI_KEY_ENCRYPTION_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.prod
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+```
+- Without it, the API Keys page refuses to give keys to accounts, and says
+  why. Keys for no account work as before.
+- Keep it with `.env.prod`, and back them up together: anyone with both the
+  secret and a copy of the database can read these keys. Don't change it
+  later: the keys keep working, but My API Key can no longer show them ("Your
+  key can't be shown"). If it was changed or lost, revoke those keys and give
+  the accounts new ones.
+
+To list the keys given to accounts:
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d proteus_db -c "SELECT c.key_prefix, c.name, u.email, CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked' WHEN c.expires_at <= now() THEN 'expired' ELSE 'active' END AS status FROM api_clients c JOIN users u ON u.id = c.user_id ORDER BY u.email, c.created_at DESC;"
+```
 
 ## Showing a station as offline
 On the **Dashboard**, an `admin` sees a **Show as offline** button next to the

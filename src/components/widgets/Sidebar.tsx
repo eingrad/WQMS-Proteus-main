@@ -1,6 +1,7 @@
 import type { JSX } from "react";
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { canAccess } from "../../utils/roles";
+import { getMyApiKey, rememberedHasApiKey } from "../../services/my-api-key.service";
 import logo from "../../assets/iskandar-puteri-logo.png";
 import {
   CircleGauge,
@@ -14,6 +15,7 @@ import {
   BarChart3,
   SlidersHorizontal,
   KeyRound,
+  KeySquare,
   BookOpen,
   ChevronDown,
   ExternalLink,
@@ -28,8 +30,13 @@ interface MenuLink {
 }
 
 interface MenuItem extends MenuLink {
-  /** Optional section divider rendered before this item */
-  sectionTitle?: string;
+  /**
+   * The section it is in, other than the main menu. The section's title
+   * shows above its first item that the user can see.
+   */
+  section?: "SYSTEM";
+  /** Shown only to accounts that were given a data API key. */
+  onlyWithApiKey?: boolean;
   /** Links listed under this item, which then shows and hides them. */
   children?: MenuLink[];
 }
@@ -48,12 +55,27 @@ export default function Sidebar({
   const setIsOpen = onToggle || setInternalOpen;
   /** The label of the item whose links are showing, such as "Help". */
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  /** The account was given a data API key, so sees My API Key. */
+  const [hasApiKey, setHasApiKey] = useState(rememberedHasApiKey);
+
+  useEffect(() => {
+    let cancelled = false;
+    getMyApiKey()
+      .then((key) => {
+        if (!cancelled) setHasApiKey(key !== null);
+      })
+      // Unreachable server: keep what this tab last knew.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /**
    * Menu items. Each shows only to roles that may open its page (see
    * utils/roles.ts): a plain user sees just Overview and Dashboard, API Keys
    * shows to "admin" only, and Help (no page of its own) shows to the same
-   * roles as Settings.
+   * roles as Settings. My API Key shows to any account given a key.
    */
   const menuItems: MenuItem[] = useMemo(
     () => [
@@ -119,17 +141,26 @@ export default function Sidebar({
         label: "Settings",
         href: "/settings",
         icon: <Settings className="w-5 h-5" />,
-        sectionTitle: "SYSTEM",
+        section: "SYSTEM",
       },
       {
         label: "API Keys",
         href: "/data-api-keys",
         icon: <KeyRound className="w-5 h-5" />,
+        section: "SYSTEM",
+      },
+      {
+        label: "My API Key",
+        href: "/my-api-key",
+        icon: <KeySquare className="w-5 h-5" />,
+        section: "SYSTEM",
+        onlyWithApiKey: true,
       },
       {
         label: "Help",
         href: "#help",
         icon: <MessageCircleQuestionMark className="w-5 h-5" />,
+        section: "SYSTEM",
         children: [
           {
             // The data API's guide for third parties: a static page
@@ -147,8 +178,11 @@ export default function Sidebar({
 
   /** Items visible to the current user */
   const visibleItems = useMemo(
-    () => menuItems.filter((item) => canAccess(item.href)),
-    [menuItems],
+    () =>
+      menuItems.filter(
+        (item) => canAccess(item.href) && (!item.onlyWithApiKey || hasApiKey),
+      ),
+    [menuItems, hasApiKey],
   );
 
   const Item = ({ label, href, icon, newTab }: MenuLink) => (
@@ -222,11 +256,11 @@ export default function Sidebar({
 
         {/* Navigation Items — filtered by role */}
         <nav className="space-y-2">
-          {visibleItems.map((item) => (
+          {visibleItems.map((item, index) => (
             <div key={item.label}>
-              {item.sectionTitle && (
+              {item.section && item.section !== visibleItems[index - 1]?.section && (
                 <div className="px-2 pt-4 pb-2 text-xs font-semibold tracking-wider text-[#0369A1]">
-                  {item.sectionTitle}
+                  {item.section}
                 </div>
               )}
               {item.children ? (

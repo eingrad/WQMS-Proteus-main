@@ -33,6 +33,9 @@ const PAGE_ROLES: Record<string, UserRole[]> = {
   "/calibration": ["admin", "technician"],
   // Keys for the third-party data API. The backend allows the same role only.
   "/data-api-keys": ["admin"],
+  // The data API key an admin gave the account, if any. The menu shows it
+  // only to accounts that have one (components/widgets/Sidebar.tsx).
+  "/my-api-key": ALL_ROLES,
 };
 
 /** Map display names (roleName) to roleId for resilient matching */

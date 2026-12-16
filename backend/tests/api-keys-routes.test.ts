@@ -64,6 +64,9 @@ const STATION_A = { id: "11111111-1111-4111-8111-111111111111", deviceCode: "WQM
 const STATION_B = { id: "22222222-2222-4222-8222-222222222222", deviceCode: "WQMS-B", name: "Station B" };
 const KEY_ID = "33333333-3333-4333-8333-333333333333";
 
+/** The account loaded with each key. */
+const WITH_ACCOUNT = { user: { select: { id: true, fullName: true, email: true, isActive: true } } };
+
 /** A stored api_clients row. */
 const storedKey = (overrides: Record<string, unknown> = {}) => ({
   id: KEY_ID,
@@ -76,6 +79,8 @@ const storedKey = (overrides: Record<string, unknown> = {}) => ({
   revokedAt: null,
   lastUsedAt: null,
   createdAt: new Date("2026-12-01T02:00:00.000Z"),
+  userId: null,
+  keyEncrypted: null,
   ...overrides,
 });
 
@@ -160,7 +165,7 @@ describe("GET /api/api-keys", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
-    expect(db.apiClient.findMany).toHaveBeenCalledWith({ orderBy: { createdAt: "desc" } });
+    expect(db.apiClient.findMany).toHaveBeenCalledWith({ orderBy: { createdAt: "desc" }, include: WITH_ACCOUNT });
     const [k1, k2, k3, k4] = res.body.data;
     expect(k1).toMatchObject({
       status: "active",
@@ -202,6 +207,7 @@ describe("POST /api/api-keys", () => {
         deviceIds: [],
         expiresAt: new Date("2027-12-31T16:00:00.000Z"),
       },
+      include: WITH_ACCOUNT,
     });
     expect(apiKey).toMatchObject({
       id: KEY_ID,
@@ -294,7 +300,7 @@ describe("POST /api/api-keys/:id/revoke", () => {
     expect(res.status).toBe(200);
     expect(db.apiClient.updateMany).toHaveBeenCalledWith({
       where: { id: KEY_ID, revokedAt: null },
-      data: { revokedAt: expect.any(Date) },
+      data: { revokedAt: expect.any(Date), keyEncrypted: null },
     });
     expect(res.body.data).toMatchObject({ id: KEY_ID, status: "revoked", revokedAt: revokedAt.toISOString() });
     expect(db.auditLog.create.mock.calls[0][0].data).toMatchObject({

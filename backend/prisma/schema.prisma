@@ -42,6 +42,7 @@ model User {
   notificationPreference   UserNotificationPreference?
   customDisplays           CustomDisplay[]
   calibrations             SensorCalibration[] @relation("CalibrationUpdater")
+  apiKeys                  ApiClient[]
 
   @@index([isActive], name: "idx_users_active")
   @@map("users")
@@ -512,7 +513,16 @@ model ApiClient {
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
   lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  // The user account it was given to, which sees it under "My API Key".
+  // null: none, the admin sends the key themselves.
+  userId      String?   @map("user_id") @db.Uuid
+  // For a key given to an account: the key itself, encrypted (AES-256-GCM,
+  // API_KEY_ENCRYPTION_SECRET; utils/api-key.ts). Cleared when it's revoked.
+  keyEncrypted String?  @map("key_encrypted")
 
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId], name: "idx_api_clients_user")
   @@map("api_clients")
 }
 

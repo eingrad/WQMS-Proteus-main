@@ -234,6 +234,13 @@ export const hardDeleteUser = async (userId: string, performedBy: string) => {
       data: { qcReviewerId: null },
     });
 
+    // Data API keys given to the account keep working until revoked, but
+    // lose the link, and the encrypted copy only the account could see
+    await tx.apiClient.updateMany({
+      where: { userId },
+      data: { userId: null, keyEncrypted: null },
+    });
+
     // 2. Delete data that belongs exclusively to the user
     await tx.report.deleteMany({ where: { createdBy: userId } });
     await tx.notification.deleteMany({ where: { userId } });

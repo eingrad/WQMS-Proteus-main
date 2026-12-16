@@ -81,6 +81,9 @@ services:
       TRUST_PROXY_HOPS: 1
       # Third-party data API (EXTERNAL_API.md): requests a minute per API key
       EXTERNAL_API_RATE_LIMIT_PER_MINUTE: ${EXTERNAL_API_RATE_LIMIT_PER_MINUTE:-60}
+      # Locks the copies of keys given to user accounts ("My API Key"). Empty:
+      # keys can't be given to accounts (DEPLOY.md "Third-party data API keys")
+      API_KEY_ENCRYPTION_SECRET: ${API_KEY_ENCRYPTION_SECRET:-}
       # First admin + monitoring station, read only by prisma/seed.ts
       # (DEPLOY.md §7). The seed refuses to run while any is empty.
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
