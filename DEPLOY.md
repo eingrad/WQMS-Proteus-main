@@ -281,6 +281,36 @@ address: the event names the feature that stopped it. Relax that feature for
 their IP address, or for paths starting with `/api/external/`. The API checks
 the key itself.
 
+## Showing a station as offline
+On the **Dashboard**, an `admin` sees a **Show as offline** button next to the
+station picker. No other role sees it, and the server refuses them too. After
+you confirm, from that moment:
+- Everyone except the `admin` role sees the station as offline, with no data:
+  the Dashboard shows **No Data** with the "Device Currently Offline" box, and
+  the Overview's station panel says **Offline**. Analytics, reports, Data
+  Approval and the third-party API stop at the time you switched it.
+- Its readings are still stored. You still see them, live, under an orange
+  banner that says since when the station has been shown as offline, and by
+  whom.
+- Its alerts and alert emails pause.
+
+The button then reads **Bring back online**. Everyone sees new readings again
+and alerts resume, but the readings from the offline time stay hidden from
+every role except `admin`, for good, like a real outage. Reports and the
+third-party API leave that gap even for an admin.
+
+A station that has sent nothing for 3 hours looks the same, to every role.
+The audit log records each switch (`DEVICE_SHOWN_OFFLINE`,
+`DEVICE_BACK_ONLINE`) with the admin who made it.
+
+The switch adds a table, `device_offline_periods`; the backend creates it when
+it starts after the update below. To list the offline periods, in Malaysian
+time (an empty `until` means still shown as offline):
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec database \
+  psql -U proteus -d proteus_db -c "SELECT d.name, p.started_at AT TIME ZONE 'Asia/Kuala_Lumpur' AS since, p.ended_at AT TIME ZONE 'Asia/Kuala_Lumpur' AS until FROM device_offline_periods p JOIN devices d ON d.id = p.device_id ORDER BY p.started_at DESC;"
+```
+
 ## Updating after a code change
 ```bash
 git pull

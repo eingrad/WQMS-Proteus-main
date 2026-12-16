@@ -4,6 +4,11 @@ import type { ApiClientContext } from "../../middleware/apiKeyAuth";
 import { ForbiddenError, NotFoundError } from "../../utils/errors";
 import { getTimeSeriesData } from "../telemetry/operations/aggregation";
 import {
+  offlinePeriods,
+  outsidePeriods,
+  visibleReadingsOf,
+} from "../offline-periods.service";
+import {
   formatAveragePeriod,
   formatReading,
   formatStation,
@@ -17,7 +22,9 @@ import {
 
 /**
  * Database reads for the third-party data API. Every function takes the
- * caller's API client and only returns stations its key may read.
+ * caller's API client and only returns stations its key may read. Readings
+ * inside a station's offline periods (offline-periods.service.ts) are never
+ * returned: a station shown as offline has no new data here either.
  */
 
 const STATION_SELECT = {
@@ -48,8 +55,9 @@ export const READING_SELECT = {
 } as const satisfies Prisma.TelemetryProcessedSelect;
 
 const lastReadingAt = async (deviceId: string): Promise<Date | null> => {
+  const periods = await offlinePeriods([deviceId]);
   const latest = await prisma.telemetryProcessed.findFirst({
-    where: { deviceId },
+    where: visibleReadingsOf(periods, deviceId),
     orderBy: { observedAt: "desc" },
     select: { observedAt: true },
   });
@@ -110,8 +118,9 @@ export const getLatestReading = async (
   parameters: readonly PublicParameter[],
 ) => {
   const device = await findStation(client, code);
+  const periods = await offlinePeriods([device.id]);
   const row = await prisma.telemetryProcessed.findFirst({
-    where: { deviceId: device.id },
+    where: visibleReadingsOf(periods, device.id),
     orderBy: [{ observedAt: "desc" }, { recordId: "desc" }],
     select: READING_SELECT,
   });
@@ -140,6 +149,7 @@ export const getReadings = async (
   // Start the index range at the cursor's time; the OR then only has to
   // break the tie between readings stored for the same minute.
   const start = cursor && cursor.observedAt > from ? cursor.observedAt : from;
+  const periods = await offlinePeriods([device.id]);
   const rows = await prisma.telemetryProcessed.findMany({
     where: {
       deviceId: device.id,
@@ -150,6 +160,7 @@ export const getReadings = async (
           { recordId: { gt: cursor.recordId } },
         ],
       }),
+      ...(periods.length > 0 && { AND: [outsidePeriods(periods)] }),
     },
     orderBy: [{ observedAt: "asc" }, { recordId: "asc" }],
     take: limit + 1, // one more than the page: is there a next page?

@@ -1,5 +1,44 @@
 import { Request, Response, NextFunction } from "express";
 import redis from "../services/redis.service";
+import {
+  isHiddenAt,
+  openPeriodOf,
+  periodsToHide,
+  readingViewFor,
+} from "../services/offline-periods.service";
+import { convertSensorTimestampToUTC } from "../utils/timezone";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type LiveEntry = { value: number; at: string };
+
+/**
+ * The live readings the caller may see. For every role but admin, nothing
+ * while the station is shown as offline, and no value observed inside one of
+ * its offline periods (offline-periods.service.ts).
+ */
+const visibleLiveReadings = async (
+  req: Request,
+  deviceId: string,
+  readings: Record<string, LiveEntry>,
+): Promise<Record<string, LiveEntry>> => {
+  const periods = await periodsToHide(readingViewFor(req.user), [deviceId]);
+  if (periods.length === 0) return readings;
+  if (openPeriodOf(periods, deviceId)) return {};
+
+  return Object.fromEntries(
+    Object.entries(readings).filter(([, entry]) => {
+      // `at` is the sensor's own timestamp; one that can't be read is dropped
+      const at = entry?.at ? convertSensorTimestampToUTC(entry.at) : null;
+      return (
+        at !== null &&
+        !isNaN(at.getTime()) &&
+        !isHiddenAt(periods, deviceId, at)
+      );
+    }),
+  );
+};
 
 const REALTIME_PARAMS_TTL = 90; // 90 seconds — matches MQTT 1-minute cadence with buffer
 
@@ -20,6 +59,12 @@ export const getRealtimeParams = async (
       return;
     }
 
+    // Live data is stored under station UUIDs only
+    if (typeof deviceId !== "string" || !UUID_PATTERN.test(deviceId)) {
+      res.status(404).json({ success: false, error: "No live data available" });
+      return;
+    }
+
     if (!redis.isRedisAvailable()) {
       res.status(503).json({ success: false, error: "Cache service unavailable" });
       return;
@@ -33,7 +78,14 @@ export const getRealtimeParams = async (
       return;
     }
 
-    res.status(200).json({ success: true, data: JSON.parse(cached) });
+    const data = JSON.parse(cached);
+    const readings = await visibleLiveReadings(req, deviceId, data.readings ?? {});
+    if (Object.keys(readings).length === 0) {
+      res.status(404).json({ success: false, error: "No live data available" });
+      return;
+    }
+
+    res.status(200).json({ success: true, data: { ...data, readings } });
   } catch (error) {
     next(error);
   }

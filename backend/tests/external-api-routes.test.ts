@@ -11,6 +11,7 @@ jest.mock("../src/config/database", () => ({
     device: { findMany: jest.fn(), findUnique: jest.fn() },
     telemetryProcessed: { findFirst: jest.fn(), findMany: jest.fn() },
     maintenanceLog: { findMany: jest.fn() },
+    deviceOfflinePeriod: { findMany: jest.fn() },
   },
 }));
 jest.mock("../src/config/logger", () => ({
@@ -38,6 +39,7 @@ const db = prisma as unknown as {
   device: { findMany: jest.Mock; findUnique: jest.Mock };
   telemetryProcessed: { findFirst: jest.Mock; findMany: jest.Mock };
   maintenanceLog: { findMany: jest.Mock };
+  deviceOfflinePeriod: { findMany: jest.Mock };
 };
 const timeSeries = getTimeSeriesData as jest.Mock;
 
@@ -122,6 +124,7 @@ beforeEach(() => {
   db.telemetryProcessed.findFirst.mockResolvedValue(null);
   db.telemetryProcessed.findMany.mockResolvedValue([]);
   db.maintenanceLog.findMany.mockResolvedValue([]);
+  db.deviceOfflinePeriod.findMany.mockResolvedValue([]);
   timeSeries.mockResolvedValue([]);
 });
 

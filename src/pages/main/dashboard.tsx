@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Waves,
   Activity,
@@ -15,10 +15,20 @@ import DateRangePicker from "../../components/widgets/DateRangePicker.tsx";
 import RealTimeParameters from "../../components/widgets/RealTimeParameters.tsx";
 import StationMap from "../../components/widgets/StationMap.tsx";
 import WqiGauge from "../../components/widgets/WqiGauge.tsx";
+import {
+  OfflineBanner,
+  OfflineSwitch,
+} from "../../components/widgets/OfflineSwitch.tsx";
 
 // Services
 import { getDevices } from "../../services/device.service";
 import { getTimeSeriesData } from "../../services/telemetry.service";
+import { getDeviceStatus } from "../../services/deviceStatus.service";
+import {
+  getOfflineState,
+  type OfflineState,
+} from "../../services/deviceOffline.service";
+import { getUserRole } from "../../utils/roles";
 import { malaysiaDayStart, malaysiaDayEnd } from "../../utils/dateFormat";
 
 // Constants
@@ -28,6 +38,32 @@ import TableView from "../../components/widgets/TableView.tsx";
 import EmptyState from "../../components/common/EmptyState.tsx";
 
 const ALL_PARAM_KEYS = DISPLAY_PARAMETERS.map((p) => p.key).join(",");
+
+/** How often the page checks whether the station is sending data. */
+const STATUS_POLL_MS = 30000;
+
+/**
+ * Whether a station is sending data, as the signed-in user may see it.
+ * isActive is null when the check failed: the widgets then show as usual.
+ */
+interface StationStatus {
+  deviceId: string;
+  isActive: boolean | null;
+  latestTimestamp: string | null;
+}
+
+/** A card's placeholder until the station's first status check answers. */
+function CheckingStation() {
+  return (
+    <div
+      role="status"
+      className="flex h-full min-h-[180px] items-center justify-center gap-3 text-brand"
+    >
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-brand/20 border-t-brand" />
+      <span className="text-sm font-medium">Loading...</span>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -57,6 +93,18 @@ export default function DashboardPage() {
   const [tableLoading, setTableLoading] = useState(false);
   const [hasRecentTableData, setHasRecentTableData] = useState(true);
   const [deviceLastSeen, setDeviceLastSeen] = useState<string | null>(null);
+
+  // Whether the selected station is sending data. The backend answers per
+  // role: a station the admin shows as offline is inactive for everyone else.
+  const [stationStatus, setStationStatus] = useState<StationStatus | null>(null);
+
+  // "Show as offline": the admin role only (the backend refuses the rest)
+  const [isAdmin] = useState(() => getUserRole() === "admin");
+  const [offlineState, setOfflineState] = useState<OfflineState | null>(null);
+  // Bumped by each switch, so a check that was already under way can't put
+  // back the state from before it
+  const offlineSwitches = useRef(0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Fetch devices from backend
   useEffect(() => {
@@ -132,6 +180,55 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [device, params]);
 
+  // Check the station's status (and, for the admin, its offline switch)
+  useEffect(() => {
+    if (!device) return;
+    let cancelled = false;
+
+    const check = async () => {
+      const switches = offlineSwitches.current;
+      const [liveStatus, switchResult] = await Promise.allSettled([
+        getDeviceStatus(device),
+        isAdmin ? getOfflineState(device) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      if (liveStatus.status === "fulfilled") {
+        setStationStatus({
+          deviceId: device,
+          isActive: liveStatus.value.isActive,
+          latestTimestamp: liveStatus.value.latestTimestamp ?? null,
+        });
+      } else {
+        // Unknown: keep what this station last answered, if anything
+        setStationStatus((previous) =>
+          previous?.deviceId === device
+            ? previous
+            : { deviceId: device, isActive: null, latestTimestamp: null },
+        );
+      }
+      if (
+        switchResult.status === "fulfilled" &&
+        switchResult.value &&
+        switches === offlineSwitches.current
+      ) {
+        setOfflineState(switchResult.value);
+      }
+    };
+
+    check();
+    const interval = setInterval(check, STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [device, isAdmin]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   // Fetch table data
   useEffect(() => {
     if (!device || view !== "table") return;
@@ -201,8 +298,6 @@ export default function DashboardPage() {
           setHasRecentTableData(true);
         } else {
           try {
-            const { getDeviceStatus } =
-              await import("../../services/deviceStatus.service");
             const status = await getDeviceStatus(device);
             setHasRecentTableData(status.isActive);
             setDeviceLastSeen(status.latestTimestamp || null);
@@ -232,6 +327,17 @@ export default function DashboardPage() {
       : "Multiple Parameters | Live Data";
 
   const currentDevice = devices.find((d) => d.id === device);
+
+  // Not sending data, as this user sees it: a real outage, or (for everyone
+  // but the admin) a station the admin shows as offline. Either way the
+  // widgets show the station offline, with no data. They wait for the first
+  // check, so they don't show its last readings first.
+  const status = stationStatus?.deviceId === device ? stationStatus : null;
+  const checking = Boolean(device) && status === null;
+  const offline = status?.isActive === false;
+  const lastSeen = status?.latestTimestamp ?? null;
+  const switchState =
+    isAdmin && offlineState?.deviceId === device ? offlineState : null;
 
   return (
     <div className="flex min-h-screen min-w-0 overflow-x-hidden bg-page text-ink">
@@ -309,6 +415,20 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
+
+              {/* Show as offline (admin only) */}
+              {switchState && (
+                <OfflineSwitch
+                  deviceId={device}
+                  deviceName={currentDevice?.name ?? "this station"}
+                  state={switchState}
+                  onChange={(next, message) => {
+                    offlineSwitches.current += 1;
+                    setOfflineState(next);
+                    setNotice(message);
+                  }}
+                />
+              )}
 
               {/* Date Range Picker (Table View only) */}
               {view === "table" && (
@@ -412,6 +532,8 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {switchState && <OfflineBanner state={switchState} />}
+
         {/* Content */}
         <div
           className={`min-w-0 flex-1 bg-page ${
@@ -429,7 +551,18 @@ export default function DashboardPage() {
                   variant="ocean"
                   icon={<Waves className="h-5 w-5" />}
                 >
-                  <WqiGauge deviceId={device} />
+                  {checking ? (
+                    <CheckingStation />
+                  ) : offline ? (
+                    <EmptyState
+                      compact
+                      title="No Data"
+                      message="This station isn't sending readings right now."
+                      lastDataTimestamp={lastSeen}
+                    />
+                  ) : (
+                    <WqiGauge deviceId={device} />
+                  )}
                 </Card>
               </div>
 
@@ -437,7 +570,17 @@ export default function DashboardPage() {
               <div className="xl:col-span-1">
                 <Card title="Real-Time Parameters" variant="ocean" icon={<Activity className="h-5 w-5" />}>
                   <div className="w-full h-[20rem] sm:h-[24rem] lg:h-[28rem]">
-                    <RealTimeParameters deviceId={device} />
+                    {checking ? (
+                      <CheckingStation />
+                    ) : offline ? (
+                      <EmptyState
+                        compact
+                        title="No Live Data"
+                        message="The device is offline."
+                      />
+                    ) : (
+                      <RealTimeParameters deviceId={device} />
+                    )}
                   </div>
                 </Card>
               </div>
@@ -463,7 +606,7 @@ export default function DashboardPage() {
                           ? parseFloat(currentDevice.longitude)
                           : undefined
                       }
-                      status={currentDevice?.status || "active"}
+                      status={offline ? "offline" : currentDevice?.status || "active"}
                     />
                   </div>
                 </Card>
@@ -510,7 +653,15 @@ export default function DashboardPage() {
                     </div>
                   }
                 >
-                  {chartLoading ? (
+                  {offline ? (
+                    <div className="h-96">
+                      <EmptyState
+                        compact
+                        title="No Chart Data"
+                        message="The device is offline."
+                      />
+                    </div>
+                  ) : chartLoading || checking ? (
                     <div className="h-96 flex items-center justify-center">
                       <div className="text-blue-600">Loading chart data...</div>
                     </div>
@@ -568,6 +719,15 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-[1080] rounded-xl bg-ink px-4 py-2.5 text-sm text-white shadow-lg"
+        >
+          {notice}
+        </div>
+      )}
     </div>
   );
 }

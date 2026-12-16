@@ -7,6 +7,14 @@ import {
 } from "../utils/validation";
 import { z } from "zod";
 import { convertSensorTimestampToUTC } from "../utils/timezone";
+import {
+  openPeriodOf,
+  periodsToHide,
+  readingViewFor,
+} from "../services/offline-periods.service";
+
+// Reads go through the caller's view (services/offline-periods.service.ts):
+// readings inside a station's offline periods only reach the admin role.
 
 /**
  * Create a new sensor reading
@@ -102,6 +110,7 @@ export const getReadings = async (
       deviceId: query.deviceId,
       parameter: query.parameter,
       dataQuality: query.dataQuality,
+      view: readingViewFor(req.user),
     };
 
     if (query.startDate) {
@@ -142,7 +151,10 @@ export const getReadingById = async (
 ): Promise<void> => {
   try {
     const { id } = req.params;
-    const reading = await telemetryService.getReadingById(id);
+    const reading = await telemetryService.getReadingById(
+      id,
+      readingViewFor(req.user),
+    );
 
     res.status(200).json({
       success: true,
@@ -166,7 +178,8 @@ export const getLatestReadings = async (
     const { deviceId, limit } = req.query;
     const readings = await telemetryService.getLatestReadings(
       deviceId as string | undefined,
-      limit ? parseInt(limit as string) : 10
+      limit ? parseInt(limit as string) : 10,
+      readingViewFor(req.user),
     );
 
     res.status(200).json({
@@ -197,6 +210,7 @@ export const getTimeSeries = async (
       endDate: new Date(query.endDate),
       interval: query.interval,
       parameters: query.parameters || "ph,do,nh3n", // Provide default if undefined
+      view: readingViewFor(req.user),
     });
 
     res.status(200).json({
@@ -237,6 +251,7 @@ export const getHourlyAverages = async (
       startDate: new Date(query.startDate),
       endDate: new Date(query.endDate),
       parameter: query.parameter,
+      view: readingViewFor(req.user),
     });
 
     res.status(200).json({
@@ -260,6 +275,10 @@ export const getHourlyAverages = async (
 /**
  * Get device status (check if device is currently active)
  * GET /api/sensors/device-status?deviceId=xxx
+ *
+ * Active: a reading in the last 3 hours. For every role but admin, a station
+ * shown as offline is inactive straight away, and its latest reading is the
+ * last one before its offline periods.
  */
 export const getDeviceStatus = async (
   req: Request,
@@ -277,7 +296,10 @@ export const getDeviceStatus = async (
       return;
     }
 
-    const latestReading = await telemetryService.getLatestReading(deviceId);
+    const view = readingViewFor(req.user);
+    const shownOffline =
+      openPeriodOf(await periodsToHide(view, [deviceId]), deviceId) !== null;
+    const latestReading = await telemetryService.getLatestReading(deviceId, view);
 
     if (!latestReading) {
       res.status(200).json({
@@ -295,7 +317,7 @@ export const getDeviceStatus = async (
     const lastDataTime = new Date(latestReading.observedAt);
     const hoursSinceLastData =
       (now.getTime() - lastDataTime.getTime()) / (1000 * 60 * 60);
-    const isActive = hoursSinceLastData <= 3;
+    const isActive = !shownOffline && hoursSinceLastData <= 3;
 
     res.status(200).json({
       success: true,

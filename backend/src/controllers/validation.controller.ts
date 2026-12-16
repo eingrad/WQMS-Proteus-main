@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import * as validationService from "../services/validation.service";
 import { z } from "zod";
+import { readingViewFor } from "../services/offline-periods.service";
 
 /**
  * Validation schema for validation table query
@@ -37,6 +38,7 @@ export const getValidationTableData = async (
       endDate: new Date(validatedQuery.endDate),
       page: validatedQuery.page,
       limit: validatedQuery.limit,
+      view: readingViewFor(req.user),
     });
 
     res.json({

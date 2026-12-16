@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import DeviceImage from "../../assets/proteus-logo-transparent.png";
 import { getDeviceById } from "../../services/device.service";
+import { getDeviceStatus } from "../../services/deviceStatus.service";
 import { getTimeSeriesData } from "../../services/telemetry.service";
 import { useUnits } from "../../context/UnitContext";
 import { DISPLAY_PARAMETERS } from "../../data/constants";
@@ -49,6 +50,9 @@ export default function DeviceInfoPanel({
 }) {
   const [deviceDetails, setDeviceDetails] = useState<any>(null);
   const [latestReading, setLatestReading] = useState<any>(null);
+  // Whether it's sending data, as this user may see it (null: unknown). A
+  // station the admin shows as offline isn't, for everyone else.
+  const [sendingData, setSendingData] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const { convert, getUnit } = useUnits();
 
@@ -58,9 +62,13 @@ export default function DeviceInfoPanel({
     const fetchData = async () => {
       setLoading(true);
       try {
-        // Fetch device details
-        const details = await getDeviceById(device.id);
+        // Fetch device details, and whether it's sending data
+        const [details, liveStatus] = await Promise.all([
+          getDeviceById(device.id),
+          getDeviceStatus(device.id).catch(() => null),
+        ]);
         setDeviceDetails(details);
+        setSendingData(liveStatus ? Boolean(liveStatus.isActive) : null);
 
         const now = new Date();
         // Water quality parameters (keys match constants.ts / backend <key>_avg fields)
@@ -112,6 +120,9 @@ export default function DeviceInfoPanel({
 
   const location = deviceDetails?.location || "–";
   const status = deviceDetails?.status || "unknown";
+  // An active station that isn't sending data reads Offline: a real outage,
+  // or one the admin shows as offline
+  const offline = status === "active" && sendingData === false;
   const lat = deviceDetails?.latitude
     ? parseFloat(deviceDetails.latitude)
     : device.lat;
@@ -165,16 +176,18 @@ export default function DeviceInfoPanel({
                 <b>Device Status</b>
                 <span
                   className={`text-right ${
-                    status === "active"
+                    status === "active" && !offline
                       ? "text-green-500"
                       : status === "maintenance"
                         ? "text-yellow-500"
                         : "text-red-500"
                   }`}
                 >
-                  {status === "active"
-                    ? "Online"
-                    : status.charAt(0).toUpperCase() + status.slice(1)}
+                  {offline
+                    ? "Offline"
+                    : status === "active"
+                      ? "Online"
+                      : status.charAt(0).toUpperCase() + status.slice(1)}
                 </span>
               </div>
               <div className="flex justify-between flex-wrap">

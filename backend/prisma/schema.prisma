@@ -102,6 +102,7 @@ model Device {
   alertHistory        AlertHistory[]
   customDisplays      CustomDisplay[]
   calibrations        SensorCalibration[]
+  offlinePeriods      DeviceOfflinePeriod[]
 
   @@map("devices")
 }
@@ -513,4 +514,33 @@ model ApiClient {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("api_clients")
+}
+
+// ============================================================================
+// 20. DEVICE_OFFLINE_PERIODS TABLE (stations shown as offline by an admin)
+// ============================================================================
+// One row each time an admin (the "admin" role only) switches a station to
+// "Show as offline" on the Dashboard. While a period is open (ended_at null)
+// every other role, the reports and the third-party API see the station as
+// offline with no data, and its alerts are paused. Readings keep being stored;
+// the ones observed inside any period stay hidden from everyone but "admin",
+// so the station's history shows a gap there. See
+// src/services/offline-periods.service.ts.
+model DeviceOfflinePeriod {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deviceId  String    @map("device_id") @db.Uuid
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  // null while the station is still shown as offline
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz
+  // users.id of the admin who switched it off / back on
+  startedBy String?   @map("started_by") @db.Uuid
+  endedBy   String?   @map("ended_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  // Relations
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, startedAt(sort: Desc)], name: "idx_offline_periods_device_time")
+  @@map("device_offline_periods")
 }
